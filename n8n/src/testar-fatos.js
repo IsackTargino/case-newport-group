@@ -14,7 +14,7 @@ const F = [...ler('testar-cvm.js').matchAll(/([A-Z]{4}11) (\d\d\.\S+) [TC]/g)].m
   const dez = filtrar([{}], r, new Date('2026-12-24T12:00:00Z')).map(x => x.id_documento);
   assert(dez.includes(1420699) && !dez.includes(1420598)); // PVBI11: vale a reapresentação, não a versão inativa
   const conferir = resp => rodar('conferir-consultas.js', { 'Consultar Fundos.NET': resp, 'Montar consultas': q });
-  assert.equal(conferir(r)[0].consultados, 12);
-  assert.throws(() => conferir([{ error: 'timeout' }, ...r.slice(1)]), /HGLG11$/);
+  assert.equal(conferir(r)[0].consultados, F.length);
+  assert.throws(() => conferir([{ error: 'timeout' }, ...r.slice(1)]), /: HGLG11$/);
   console.log('todas as verificações passaram');
 })().catch(e => { console.error(e); process.exit(1); });

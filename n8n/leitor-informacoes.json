@@ -37,6 +37,30 @@
     },
     {
       "id": "no-3",
+      "name": "Planilha",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        110,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id_planilha",
+              "name": "id_planilha",
+              "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "no-4",
       "name": "Ler Fundos",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -48,7 +72,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -61,7 +85,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "no-4",
+      "id": "no-5",
       "name": "Ler Indicadores",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -73,7 +97,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -86,7 +110,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "no-5",
+      "id": "no-6",
       "name": "Ler Imóveis",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -98,7 +122,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -111,7 +135,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "no-6",
+      "id": "no-7",
       "name": "Listar arquivos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -124,7 +148,7 @@
       }
     },
     {
-      "id": "no-7",
+      "id": "no-8",
       "name": "Baixar da CVM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
@@ -149,7 +173,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "no-8",
+      "id": "no-9",
       "name": "Descompactar",
       "type": "n8n-nodes-base.compression",
       "typeVersion": 1.2,
@@ -165,7 +189,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "no-9",
+      "id": "no-10",
       "name": "Processar CVM",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -178,7 +202,7 @@
       }
     },
     {
-      "id": "no-10",
+      "id": "no-11",
       "name": "É indicador?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -210,7 +234,7 @@
       }
     },
     {
-      "id": "no-11",
+      "id": "no-12",
       "name": "Gravar Indicadores",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -223,7 +247,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -243,7 +267,7 @@
       }
     },
     {
-      "id": "no-12",
+      "id": "no-13",
       "name": "Gravar Imóveis",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -256,7 +280,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -276,7 +300,7 @@
       }
     },
     {
-      "id": "no-13",
+      "id": "no-14",
       "name": "Reler Indicadores",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -288,7 +312,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -300,7 +324,7 @@
       "executeOnce": true
     },
     {
-      "id": "no-14",
+      "id": "no-15",
       "name": "Ler Alertas",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -312,7 +336,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -325,7 +349,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "no-15",
+      "id": "no-16",
       "name": "Ler Config",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -337,7 +361,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -349,7 +373,7 @@
       "executeOnce": true
     },
     {
-      "id": "no-16",
+      "id": "no-17",
       "name": "Comparar meses",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -362,7 +386,7 @@
       }
     },
     {
-      "id": "no-17",
+      "id": "no-18",
       "name": "Registrar Alertas",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
@@ -375,7 +399,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
         },
         "sheetName": {
           "__rl": true,
@@ -395,7 +419,7 @@
       }
     },
     {
-      "id": "no-18",
+      "id": "no-19",
       "name": "Chamar Notificador",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
@@ -413,7 +437,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "id_planilha": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+            "id_planilha": "={{ $('Planilha').first().json.id_planilha }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -441,7 +465,7 @@
       "main": [
         [
           {
-            "node": "Ler Fundos",
+            "node": "Planilha",
             "type": "main",
             "index": 0
           }
@@ -449,6 +473,17 @@
       ]
     },
     "Toda segunda às 7h": {
+      "main": [
+        [
+          {
+            "node": "Planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha": {
       "main": [
         [
           {
