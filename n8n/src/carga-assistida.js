@@ -6,6 +6,8 @@ const CRIT = {
   P: ['VACANCIA_FISICA', 'fracao', 'Vacância física informada pelo gestor'],
   O: ['VACANCIA_FISICA', 'fracao', '1 − taxa de ocupação informada pelo gestor'],
   F: ['VACANCIA_FINANCEIRA', 'fracao', 'Vacância financeira, critério do gestor'],
+  V: ['VACANCIA_FISICA', 'fracao', 'ABL vaga / ABL total'],
+  R: ['VACANCIA_FINANCEIRA', 'fracao', 'Receita potencial vaga / receita total'],
   W: ['WAULT', 'anos', 'Prazo médio remanescente informado pelo gestor'],
   L: ['LTV', 'fracao', 'LTV médio da carteira de CRI informado pelo gestor'],
   K: ['LTV', 'fracao', 'Calculado: média dos LTVs por CRI ponderada pelo saldo a mercado'],
@@ -25,7 +27,7 @@ const DOCS = {
   1384732: ['HGRE11', '2026-10', '2026-11-13', '2026-10', ['A', 143387, 6, 'ABL (m²): 143.387'], ['P', 0.059, 6, 'Vacância Física: 5,9%'], ['F', 0.059, 6, 'Vacância Financeira: 5,9%'], ['W', 4.5, 6, 'WALE: 4,5 anos']],
   1407805: ['HGRE11', '2026-11', '2026-12-10', '2026-11', ['A', 168579, 5, 'ABL (m²): 168.579'], ['P', 0.079, 5, 'Vacância Física: 7,9%'], ['F', 0.055, 5, 'Vacância Financeira: 5,5%'], ['W', 4.3, 5, 'WALE: 4,3 anos']],
   1368920: ['KNRI11', '2026-10', '2026-11-04', '2026-10', ['T', 639579, 4, '166.959 m² (escritórios) + 472.620 m² (logística)'], ['W', 3.41, 3, 'Prazo Médio Remanescente ... 3,41 anos']],
-  1399896: ['KNRI11', '2026-11', '2026-12-02', '2026-11', ['T', 639579, 4, '166.959 m² (escritórios) + 472.620 m² (logística)'], ['W', 3.26, 3, 'Prazo Médio Remanescente ... 3,26 anos']],
+  1399896: ['KNRI11', '2026-11', '2026-12-02', '2026-11', ['T', 639579, 4, '166.959 m² (escritórios) + 472.620 m² (logística)'], ['V', 0.0173, 1, 'a vacância física ao final do mês de novembro foi de 1,73%'], ['R', 0.0452, 1, 'a vacância financeira 4,52% (ante 4,83% no mês anterior)'], ['W', 3.26, 3, 'Prazo Médio Remanescente ... 3,26 anos']],
   1384714: ['HGRU11', '2026-10', '2026-11-13', '2026-10', ['A', 613427, 6, 'ABL (m²): 613.427'], ['P', 0.008, 6, 'Vacância Física: 0,8%'], ['F', 0.008, 6, 'Vacância Financeira: 0,8%'], ['W', 8.9, 6, 'WALE: 8,9 anos']],
   1407807: ['HGRU11', '2026-11', '2026-12-10', '2026-11', ['A', 610702, 6, 'ABL (m²): 610.702'], ['P', 0.008, 6, 'Vacância Física: 0,8%'], ['F', 0.008, 6, 'Vacância Financeira: 0,8%'], ['W', 8.8, 6, 'WALE: 8,8 anos']],
   1407672: ['KNCR11', '2026-11', '2026-12-10', '2026-11', ['K', 0.583, 7, 'Saldos nas p. 7-9 e LTVs nas p. 10-17; cobre 72% do saldo em CRIs']],
@@ -54,7 +56,9 @@ for (const [id, [ticker, doc, entrega, ref, ...valores]] of Object.entries(DOCS)
 }
 // Correções: a ABL da CVM sai do painel e as linhas de teste passam a declarar a carga assistida.
 for (const x of atuais) {
-  if (x.metrica === 'ABL' && x.origem === 'CVM trimestral' && x.principal === 'S') saida.push({ destino: 'correcao', row_number: x.row_number, origem: x.origem, principal: 'N' });
-  if (x.origem === 'Relatório gerencial') saida.push({ destino: 'correcao', row_number: x.row_number, origem: ORIGEM, principal: x.principal });
+  if (x.metrica === 'ABL' && x.origem === 'CVM trimestral' && x.principal === 'S') saida.push({ destino: 'correcao', row_number: x.row_number, origem: x.origem, criterio: x.criterio, principal: 'N' });
+  if (x.origem === 'Relatório gerencial') saida.push({ destino: 'correcao', row_number: x.row_number, origem: ORIGEM, criterio: x.criterio, principal: x.principal });
+  // Critério com o mesmo nome em todos os meses: a comparação só cruza valores de critério igual.
+  if (x.criterio === 'Vacância (% ABL)') saida.push({ destino: 'correcao', row_number: x.row_number, origem: ORIGEM, criterio: CRIT.P[2], principal: x.principal });
 }
 return saida.map(json => ({ json }));

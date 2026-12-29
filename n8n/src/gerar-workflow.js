@@ -1,4 +1,4 @@
-// Gera n8n/leitor-informacoes.json a partir de processar-cvm.js. Uso: node gerar-workflow.js
+// Gera n8n/leitor-informacoes.json a partir de processar-cvm.js e comparar-variacoes.js. Uso: node gerar-workflow.js
 const fs = require('fs'), path = require('path');
 const PLANILHA = '1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA';
 const nodes = [], connections = {};
@@ -6,7 +6,7 @@ const no = (name, type, typeVersion, x, y, parameters, extra = {}) => nodes.push
 const liga = (a, b, saida = 0) => { const m = (connections[a] ??= { main: [] }).main; while (m.length <= saida) m.push([]); m[saida].push({ node: b, type: 'main', index: 0 }); };
 const aba = n => ({ documentId: { __rl: true, mode: 'id', value: PLANILHA }, sheetName: { __rl: true, mode: 'name', value: n } });
 const ler = (n, x) => no(`Ler ${n}`, 'googleSheets', 4.7, x, 0, { ...aba(n), options: {} }, { executeOnce: true, alwaysOutputData: true });
-const gravar = (n, y) => no(`Gravar ${n}`, 'googleSheets', 4.7, 1760, y, { operation: 'append', ...aba(n),
+const gravar = (n, y, nome = `Gravar ${n}`, x = 1760) => no(nome, 'googleSheets', 4.7, x, y, { operation: 'append', ...aba(n),
   columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: [], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
 
 no('Toda segunda às 7h', 'scheduleTrigger', 1.3, 0, 0, { rule: { interval: [{ field: 'weeks', triggerAtDay: [1], triggerAtHour: 7 }] } });
@@ -22,10 +22,19 @@ no('Processar CVM', 'code', 2, 1430, 200, { jsCode: fs.readFileSync(path.join(__
 no('É indicador?', 'if', 2.2, 1600, 0, { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, combinator: 'and',
   conditions: [{ id: 'destino', leftValue: '={{ $json.destino }}', rightValue: 'Indicadores', operator: { type: 'string', operation: 'equals' } }] }, options: {} });
 gravar('Indicadores', -100); gravar('Imóveis', 100);
+// Ramo de comparação: fica abaixo do ramo de gravação porque o n8n executa os ramos de cima para baixo.
+const unico = { executeOnce: true };
+no('Reler Indicadores', 'googleSheets', 4.7, 1430, 640, { ...aba('Indicadores'), options: {} }, unico);
+no('Ler Alertas', 'googleSheets', 4.7, 1650, 640, { ...aba('Alertas'), options: {} }, { ...unico, alwaysOutputData: true });
+no('Ler Config', 'googleSheets', 4.7, 1870, 640, { ...aba('Config'), options: {} }, unico);
+no('Comparar meses', 'code', 2, 2090, 640, { jsCode: fs.readFileSync(path.join(__dirname, 'comparar-variacoes.js'), 'utf8') });
+gravar('Alertas', 640, 'Registrar Alertas', 2310);
 
 liga('Executar manualmente', 'Ler Fundos');
 const cadeia = ['Toda segunda às 7h', 'Ler Fundos', 'Ler Indicadores', 'Ler Imóveis', 'Listar arquivos', 'Baixar da CVM', 'Descompactar', 'Processar CVM', 'É indicador?'];
 cadeia.slice(1).forEach((n, i) => liga(cadeia[i], n));
 liga('É indicador?', 'Gravar Indicadores', 0); liga('É indicador?', 'Gravar Imóveis', 1);
+const comparacao = ['Descompactar', 'Reler Indicadores', 'Ler Alertas', 'Ler Config', 'Comparar meses', 'Registrar Alertas'];
+comparacao.slice(1).forEach((n, i) => liga(comparacao[i], n));
 const wf = { name: 'Leitor de Informações', nodes, connections, settings: { executionOrder: 'v1', timezone: 'America/Sao_Paulo' } };
 fs.writeFileSync(path.join(__dirname, '..', 'leitor-informacoes.json'), JSON.stringify(wf, null, 2) + '\n');

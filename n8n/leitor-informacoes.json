@@ -274,6 +274,125 @@
           "handlingExtraData": "ignoreIt"
         }
       }
+    },
+    {
+      "id": "no-13",
+      "name": "Reler Indicadores",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1430,
+        640
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Indicadores"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-14",
+      "name": "Ler Alertas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1650,
+        640
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Alertas"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "no-15",
+      "name": "Ler Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1870,
+        640
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Config"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-16",
+      "name": "Comparar meses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2090,
+        640
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: compara o mês mais recente de cada série com o anterior e devolve os alertas ainda não registrados.\n// Série = mesmo fundo, métrica, origem e critério: números de fontes diferentes nunca são comparados entre si.\nconst RELEVANCIA_MINIMA = 0.005; // 0,5 p.p.: abaixo disso, vacância e LTV são marcados como baixa relevância\nfunction mes(v) {\n  const s = String(v ?? ''); let m;\n  if ((m = s.match(/^(\\d{4})-(\\d{2})/))) return `${m[1]}-${m[2]}`;\n  if ((m = s.match(/^(?:\\d{1,2}\\/)?(\\d{1,2})\\/(\\d{4})$/))) return `${m[2]}-${m[1].padStart(2, '0')}`;\n  if (/^\\d{5}(\\.\\d+)?$/.test(s)) return new Date((+s - 25569) * 864e5).toISOString().slice(0, 7);\n  return s;\n}\nconst bruto = $('Ler Config').all().map(i => i.json).find(x => x.parametro === 'limite_variacao')?.valor;\nconst limite = typeof bruto === 'string' ? parseFloat(bruto.replace(',', '.')) / (bruto.includes('%') ? 100 : 1) : bruto;\nif (!(limite > 0)) throw new Error('Parâmetro limite_variacao ausente ou inválido na aba Config');\n\nconst series = {};\nfor (const { json: x } of $('Reler Indicadores').all()) {\n  if (!x.ticker || x.status !== 'aprovado' || x.principal !== 'S' || typeof x.valor !== 'number') continue;\n  const meses = (series[[x.ticker, x.metrica, x.origem, x.criterio].join('|')] ??= {}), m = mes(x.mes_referencia);\n  if (!meses[m] || +x.id_documento > +meses[m].id_documento) meses[m] = x; // reapresentação: vale o documento mais novo\n}\nconst registrados = new Set($('Ler Alertas').all().map(i => i.json.chave));\nconst alertas = [];\nfor (const meses of Object.values(series)) {\n  const [anterior, atual] = Object.keys(meses).sort().slice(-2);\n  if (!atual) continue;\n  const a = meses[anterior], b = meses[atual], dif = b.valor - a.valor;\n  // Sair de zero não tem variação percentual definida, mas sempre gera alerta.\n  if (a.valor === 0 ? dif === 0 : Math.abs(dif / a.valor) <= limite + 1e-9) continue;\n  const chave = [b.ticker, b.metrica, atual, b.valor].join('|');\n  if (registrados.has(chave)) continue;\n  const baixa = b.unidade === 'fracao' && Math.abs(dif) < RELEVANCIA_MINIMA - 1e-9;\n  alertas.push({ chave, ticker: b.ticker, tipo_alerta: baixa ? 'Variação (baixa relevância)' : 'Variação', metrica: b.metrica, mes_referencia: `${atual}-01`,\n    valor_anterior: a.valor, valor_atual: b.valor, variacao_relativa: a.valor === 0 ? '' : Math.round(dif / a.valor * 1e4) / 1e4,\n    id_documento: b.id_documento, status_envio: 'pendente', enviado_em: '' });\n}\nreturn alertas.map(json => ({ json }));\n"
+      }
+    },
+    {
+      "id": "no-17",
+      "name": "Registrar Alertas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2310,
+        640
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Alertas"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED",
+          "handlingExtraData": "ignoreIt"
+        }
+      }
     }
   ],
   "connections": {
@@ -361,6 +480,11 @@
             "node": "Processar CVM",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Reler Indicadores",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -388,6 +512,50 @@
         [
           {
             "node": "Gravar Imóveis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reler Indicadores": {
+      "main": [
+        [
+          {
+            "node": "Ler Alertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Alertas": {
+      "main": [
+        [
+          {
+            "node": "Ler Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Config": {
+      "main": [
+        [
+          {
+            "node": "Comparar meses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comparar meses": {
+      "main": [
+        [
+          {
+            "node": "Registrar Alertas",
             "type": "main",
             "index": 0
           }

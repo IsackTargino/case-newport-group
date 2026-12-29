@@ -12,6 +12,6 @@ Resolução do case proposto pela NewPort Group, gestora de fundos imobiliários
 | Tópico | Situação |
 |---|---|
 | 1. Painel mensal | Em andamento |
-| 2. Alertas | Não iniciado |
+| 2. Alertas | Em andamento |
 | 3. Valor/m² dos fundos de tijolo | Não iniciado |
 | 4. Métrica para fundos de crédito | Não iniciado |
