@@ -1,0 +1,402 @@
+{
+  "name": "Leitor de Informações",
+  "nodes": [
+    {
+      "id": "no-1",
+      "name": "Toda segunda às 7h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "no-2",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "no-3",
+      "name": "Ler Fundos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Fundos"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "no-4",
+      "name": "Ler Indicadores",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Indicadores"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "no-5",
+      "name": "Ler Imóveis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Imóveis"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "no-6",
+      "name": "Listar arquivos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const base = 'https://dados.cvm.gov.br/dados/FII/DOC';\nreturn [$now.year - 1, $now.year].flatMap(a => ['mensal', 'trimestral'].map(t => ({\n  json: { url: `${base}/INF_${t.toUpperCase()}/DADOS/inf_${t}_fii_${a}.zip` } })));"
+      }
+    },
+    {
+      "id": "no-7",
+      "name": "Baixar da CVM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "no-8",
+      "name": "Descompactar",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "decompress",
+        "binaryPropertyName": "data",
+        "outputPrefix": "file_"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "no-9",
+      "name": "Processar CVM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1430,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: lê os CSVs da CVM e devolve só as linhas ainda não gravadas.\nconst MESES = 3, TRIMESTRES = 2; // janelas relidas a cada execução, para captar reapresentações\nconst num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };\nconst soma = (l, f) => l.reduce((s, x) => s + f(x), 0);\nconst cent = v => Math.round(v * 1e6) / 1e6;\n\nfunction lerCsv(texto) {\n  const linhas = []; let campo = '', linha = [], aspas = false;\n  for (let i = 0; i < texto.length; i++) {\n    const c = texto[i];\n    if (aspas) { if (c === '\"') { if (texto[i + 1] === '\"') { campo += '\"'; i++; } else aspas = false; } else campo += c; }\n    else if (c === '\"' && campo === '') aspas = true;\n    else if (c === ';') { linha.push(campo); campo = ''; }\n    else if (c === '\\n') { linha.push(campo.replace(/\\r$/, '')); linhas.push(linha); linha = []; campo = ''; }\n    else campo += c;\n  }\n  if (campo || linha.length) { linha.push(campo); linhas.push(linha); }\n  const cab = linhas.shift();\n  return linhas.filter(l => l.length === cab.length).map(l => Object.fromEntries(cab.map((k, i) => [k, l[i]])));\n}\n// Aceita data ISO, mm/aaaa, dd/mm/aaaa ou número serial do Sheets; devolve aaaa-mm.\nfunction mes(v) {\n  const s = String(v ?? ''); let m;\n  if ((m = s.match(/^(\\d{4})-(\\d{2})/))) return `${m[1]}-${m[2]}`;\n  if ((m = s.match(/^(?:\\d{1,2}\\/)?(\\d{1,2})\\/(\\d{4})$/))) return `${m[2]}-${m[1].padStart(2, '0')}`;\n  if (/^\\d{5}(\\.\\d+)?$/.test(s)) return new Date((+s - 25569) * 864e5).toISOString().slice(0, 7);\n  return s;\n}\n\nconst fundos = $('Ler Fundos').all().map(i => i.json).filter(f => f.ativo === 'S');\nconst porCnpj = Object.fromEntries(fundos.map(f => [f.cnpj, f]));\nconst dados = {}, anos = {};\nconst itens = $input.all();\nfor (let i = 0; i < itens.length; i++) {\n  for (const [chave, b] of Object.entries(itens[i].binary ?? {})) {\n    const tipo = (b.fileName ?? '').match(/(mensal_fii_geral|mensal_fii_ativo_passivo|trimestral_fii_geral|trimestral_fii_imovel)_\\d{4}\\.csv$/)?.[1];\n    if (!tipo) continue;\n    anos[tipo] = Math.max(anos[tipo] ?? 0, +b.fileName.match(/_(\\d{4})\\.csv$/)[1]);\n    const buf = await this.helpers.getBinaryDataBuffer(i, chave);\n    (dados[tipo] ??= []).push(...lerCsv(buf.toString('latin1')).filter(x => porCnpj[x.CNPJ_Fundo_Classe]));\n  }\n}\nfor (const t of ['mensal_fii_geral', 'mensal_fii_ativo_passivo', 'trimestral_fii_geral', 'trimestral_fii_imovel'])\n  if (!dados[t]?.length) throw new Error(`Arquivo da CVM ausente ou vazio: ${t}`);\n\n// No início do ano o arquivo novo ainda não existe; depois disso, a falta dele é falha de download.\nif ($now.month >= 3 && anos.mensal_fii_geral < $now.year) throw new Error('Informe mensal do ano corrente não foi baixado');\nif ($now.month >= 6 && anos.trimestral_fii_geral < $now.year) throw new Error('Informe trimestral do ano corrente não foi baixado');\n\n// Agrupa por fundo e mês, mantendo só a versão mais recente de cada informe.\nfunction vigentes(linhas, janela) {\n  const g = {};\n  for (const x of linhas) {\n    const k = `${x.CNPJ_Fundo_Classe}|${mes(x.Data_Referencia)}`, v = +x.Versao;\n    if (!g[k] || v > g[k].v) g[k] = { v, l: [] };\n    if (v === g[k].v) g[k].l.push(x);\n  }\n  const refs = [...new Set(Object.keys(g).map(k => k.split('|')[1]))].sort().slice(-janela);\n  return Object.fromEntries(Object.entries(g).filter(([k]) => refs.includes(k.split('|')[1])));\n}\nconst hoje = $now.toFormat('yyyy-MM-dd'), indicadores = [], imoveis = [];\nconst add = (f, m, metrica, valor, unidade, criterio, origem, versao, entrega, erro, principal) => indicadores.push({\n  ticker: f.ticker, mes_referencia: `${m}-01`, metrica, valor: cent(valor), unidade, criterio, origem, id_documento: versao,\n  pagina: '', trecho: erro, data_entrega: entrega, status: erro ? 'revisar' : 'aprovado', principal, gravado_em: hoje });\n\nconst geralM = vigentes(dados.mensal_fii_geral, MESES);\nfor (const [k, { v, l: [x] }] of Object.entries(vigentes(dados.mensal_fii_ativo_passivo, MESES))) {\n  const [cnpj, m] = k.split('|'), f = porCnpj[cnpj];\n  if (f.tipo !== 'Tijolo') continue;\n  const divida = num(x.Obrigacoes_Aquisicao_Imoveis) + num(x.Obrigacoes_Securitizacao_Recebiveis);\n  const base = num(x.Direitos_Bens_Imoveis) + num(x.FII) + num(x.Acoes_Sociedades_Atividades_FII) + num(x.Cotas_Sociedades_Atividades_FII);\n  if (!base) continue;\n  const ltv = divida / base;\n  const outros = num(x.Outros_Valores_Pagar) / base;\n  const erro = ltv > 1 ? 'LTV acima de 100%' : !divida && outros > 0.02 ? 'Dívida zerada com outros valores a pagar altos: possível reclassificação' : '';\n  add(f, m, 'LTV', ltv, 'fracao', 'Obrigações por aquisição e securitização / imóveis e participações, valor contábil', 'CVM mensal', v,\n    geralM[k]?.l[0].Data_Entrega ?? '', erro, 'S');\n}\nconst geralT = vigentes(dados.trimestral_fii_geral, TRIMESTRES);\nfor (const [k, { v, l }] of Object.entries(vigentes(dados.trimestral_fii_imovel, TRIMESTRES))) {\n  const [cnpj, m] = k.split('|'), f = porCnpj[cnpj];\n  if (f.tipo !== 'Tijolo') continue;\n  const r = l.filter(x => x.Classe.startsWith('Imóveis para renda acabados'));\n  if (!r.length) continue;\n  const abl = soma(r, x => num(x.Area)), vac = abl ? soma(r, x => num(x.Area) * num(x.Percentual_Vacancia)) / abl : 0;\n  const semArea = r.filter(x => !num(x.Area)).length;\n  const erroVac = vac > 0.5 ? 'Vacância acima de 50%: possível ocupação informada no lugar da vacância' : '';\n  const entrega = geralT[k]?.l[0].Data_Entrega ?? '';\n  add(f, m, 'ABL', abl, 'm2', 'Soma da área dos imóveis de renda acabados, sem ajuste de participação', 'CVM trimestral', v, entrega,\n    semArea ? `${semArea} de ${r.length} imóveis sem área informada` : '', 'S');\n  if (abl) add(f, m, 'VACANCIA_FISICA', vac, 'fracao', 'Média da vacância dos imóveis ponderada pela área', 'CVM trimestral', v, entrega, erroVac, 'N');\n  for (const x of r) imoveis.push({\n    ticker: f.ticker, trimestre: `${Math.ceil(+m.slice(5) / 3)}T${m.slice(2, 4)}`, nome_imovel: x.Nome_Imovel, endereco: x.Endereco, area_m2: num(x.Area),\n    vacancia: num(x.Percentual_Vacancia), inadimplencia: num(x.Percentual_Inadimplencia), perc_receita_fundo: num(x.Percentual_Receitas_FII),\n    participacao_fundo: '', versao_informe: v, status: erroVac || !num(x.Area) ? 'revisar' : 'aprovado', gravado_em: hoje });\n}\n\nconst chaveI = x => [x.ticker, mes(x.mes_referencia), x.metrica, x.origem, x.id_documento].join('|');\nconst chaveM = x => [x.ticker, x.trimestre, x.versao_informe].join('|');\nconst jaI = new Set($('Ler Indicadores').all().map(i => chaveI(i.json)));\nconst jaM = new Set($('Ler Imóveis').all().map(i => chaveM(i.json)));\nreturn [\n  ...indicadores.filter(x => !jaI.has(chaveI(x))).map(x => ({ json: { destino: 'Indicadores', ...x } })),\n  ...imoveis.filter(x => !jaM.has(chaveM(x))).map(x => ({ json: { destino: 'Imóveis', ...x } })),\n];\n"
+      }
+    },
+    {
+      "id": "no-10",
+      "name": "É indicador?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "destino",
+              "leftValue": "={{ $json.destino }}",
+              "rightValue": "Indicadores",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "no-11",
+      "name": "Gravar Indicadores",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Indicadores"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED",
+          "handlingExtraData": "ignoreIt"
+        }
+      }
+    },
+    {
+      "id": "no-12",
+      "name": "Gravar Imóveis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Imóveis"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED",
+          "handlingExtraData": "ignoreIt"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Ler Fundos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Toda segunda às 7h": {
+      "main": [
+        [
+          {
+            "node": "Ler Fundos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Fundos": {
+      "main": [
+        [
+          {
+            "node": "Ler Indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Indicadores": {
+      "main": [
+        [
+          {
+            "node": "Ler Imóveis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Imóveis": {
+      "main": [
+        [
+          {
+            "node": "Listar arquivos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar arquivos": {
+      "main": [
+        [
+          {
+            "node": "Baixar da CVM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixar da CVM": {
+      "main": [
+        [
+          {
+            "node": "Descompactar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descompactar": {
+      "main": [
+        [
+          {
+            "node": "Processar CVM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar CVM": {
+      "main": [
+        [
+          {
+            "node": "É indicador?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É indicador?": {
+      "main": [
+        [
+          {
+            "node": "Gravar Indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gravar Imóveis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  }
+}
