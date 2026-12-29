@@ -1,0 +1,372 @@
+{
+  "name": "Monitor de Fatos Relevantes",
+  "nodes": [
+    {
+      "id": "no-1",
+      "name": "Todo dia às 8h e às 19h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            },
+            {
+              "field": "days",
+              "triggerAtHour": 19
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "no-2",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "no-3",
+      "name": "Planilha",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id_planilha",
+              "name": "id_planilha",
+              "value": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "no-4",
+      "name": "Ler Fundos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Fundos"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-5",
+      "name": "Ler Alertas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Alertas"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "no-6",
+      "name": "Montar consultas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: uma consulta por fundo ativo. Categoria 1 = Fato Relevante no Fundos.NET.\nreturn $('Ler Fundos').all().map(i => i.json).filter(f => f.ativo === 'S').map(f => ({ json: { ticker: f.ticker,\n  url: 'https://fnet.bmfbovespa.com.br/fnet/publico/pesquisarGerenciadorDocumentosDados?d=1&s=0&l=50&o%5B0%5D%5BdataEntrega%5D=desc&tipoFundo=1&idCategoriaDocumento=1&cnpjFundo=' + String(f.cnpj).replace(/\\D/g, '') } }));\n"
+      }
+    },
+    {
+      "id": "no-7",
+      "name": "Consultar Fundos.NET",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Requested-With",
+              "value": "XMLHttpRequest"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 40000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "no-8",
+      "name": "Filtrar novos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: devolve os fatos relevantes ainda não registrados na aba Alertas.\nconst JANELA_DIAS = 7; // cobre falhas de alguns dias e evita disparar o histórico inteiro na primeira execução\nconst consultas = $('Montar consultas').all().map(i => i.json), respostas = $input.all().map(i => i.json);\nconst registrados = new Set($('Ler Alertas').all().map(i => String(i.json.chave ?? '')).filter(c => c.startsWith('FATO|')).map(c => c.split('|')[1]));\nconst corte = $now.minus({ days: JANELA_DIAS }).toFormat('yyyy-MM-dd'), novos = [];\nconsultas.forEach(({ ticker }, i) => {\n  for (const d of Array.isArray(respostas[i]?.data) ? respostas[i].data : []) {\n    const [, dia, m, ano] = String(d.dataEntrega).match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})/) ?? [];\n    // AC = ativo; versões substituídas ou canceladas vêm com outro status e não geram alerta.\n    if (!ano || d.categoriaDocumento !== 'Fato Relevante' || d.status !== 'AC' || `${ano}-${m}-${dia}` < corte || registrados.has(String(d.id))) continue;\n    registrados.add(String(d.id));\n    novos.push({ chave: `FATO|${d.id}|${d.dataEntrega}`, ticker, tipo_alerta: d.modalidade === 'RE' ? 'Fato relevante (reapresentação)' : 'Fato relevante', metrica: '',\n      mes_referencia: `${ano}-${m}-01`, valor_anterior: '', valor_atual: '', variacao_relativa: '', id_documento: d.id, status_envio: 'pendente', enviado_em: '' });\n  }\n});\nreturn novos.map(json => ({ json }));\n"
+      }
+    },
+    {
+      "id": "no-9",
+      "name": "Registrar Alertas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1824,
+        0
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Planilha').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Alertas"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED",
+          "handlingExtraData": "ignoreIt"
+        }
+      }
+    },
+    {
+      "id": "no-10",
+      "name": "Chamar Notificador",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1600,
+        240
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bZ7bt5wPFkwZwkKQ"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_planilha": "={{ $('Planilha').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ]
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-11",
+      "name": "Conferir consultas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: roda por último, depois da notificação, e acusa os fundos cuja consulta falhou.\n// Sem isso, uma mudança na API do Fundos.NET pareceria \"nenhum fato relevante\".\nconst respostas = $('Consultar Fundos.NET').all().map(i => i.json);\nconst falhas = $('Montar consultas').all().map(i => i.json.ticker).filter((_, i) => !Array.isArray(respostas[i]?.data));\nif (falhas.length) throw new Error(`Consulta ao Fundos.NET falhou para: ${falhas.join(', ')}`);\nreturn [{ json: { consultados: respostas.length } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo dia às 8h e às 19h": {
+      "main": [
+        [
+          {
+            "node": "Planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha": {
+      "main": [
+        [
+          {
+            "node": "Ler Fundos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Fundos": {
+      "main": [
+        [
+          {
+            "node": "Ler Alertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Alertas": {
+      "main": [
+        [
+          {
+            "node": "Montar consultas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar consultas": {
+      "main": [
+        [
+          {
+            "node": "Consultar Fundos.NET",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar Fundos.NET": {
+      "main": [
+        [
+          {
+            "node": "Filtrar novos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Chamar Notificador",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Conferir consultas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar novos": {
+      "main": [
+        [
+          {
+            "node": "Registrar Alertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  }
+}

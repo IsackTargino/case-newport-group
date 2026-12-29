@@ -1,4 +1,4 @@
-// Gera n8n/leitor-informacoes.json e n8n/notificador-alertas.json a partir dos códigos desta pasta. Uso: node gerar-workflow.js
+// Gera os três arquivos n8n/*.json a partir dos códigos desta pasta. Uso: node gerar-workflow.js
 const fs = require('fs'), path = require('path');
 const PLANILHA = '1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA';
 const NOTIFICADOR = 'bZ7bt5wPFkwZwkKQ'; // id do Notificador na instância; muda se ele for importado de novo
@@ -30,9 +30,10 @@ no('Ler Alertas', 'googleSheets', 4.7, 1650, 640, { ...aba('Alertas'), options: 
 no('Ler Config', 'googleSheets', 4.7, 1870, 640, { ...aba('Config'), options: {} }, unico);
 no('Comparar meses', 'code', 2, 2090, 640, { jsCode: fs.readFileSync(path.join(__dirname, 'comparar-variacoes.js'), 'utf8') });
 gravar('Alertas', 640, 'Registrar Alertas', 2310);
-no('Chamar Notificador', 'executeWorkflow', 1.2, 2090, 880, { source: 'database', workflowId: { __rl: true, mode: 'id', value: NOTIFICADOR },
-  workflowInputs: { mappingMode: 'defineBelow', value: { id_planilha: PLANILHA }, matchingColumns: [], schema: [{ id: 'id_planilha', displayName: 'id_planilha', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' }] },
-  mode: 'once', options: { waitForSubWorkflow: true } }, unico);
+const chamada = id => ({ source: 'database', workflowId: { __rl: true, mode: 'id', value: NOTIFICADOR },
+  workflowInputs: { mappingMode: 'defineBelow', value: { id_planilha: id }, matchingColumns: [], schema: [{ id: 'id_planilha', displayName: 'id_planilha', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' }] },
+  mode: 'once', options: { waitForSubWorkflow: true } });
+no('Chamar Notificador', 'executeWorkflow', 1.2, 2090, 880, chamada(PLANILHA), unico);
 
 liga('Executar manualmente', 'Ler Fundos');
 const cadeia = ['Toda segunda às 7h', 'Ler Fundos', 'Ler Indicadores', 'Ler Imóveis', 'Listar arquivos', 'Baixar da CVM', 'Descompactar', 'Processar CVM', 'É indicador?'];
@@ -65,3 +66,25 @@ no('Atualizar Alertas', 'googleSheets', 4.7, 1760, 0, { operation: 'update', ...
   columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: ['row_number'], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
 nodes.slice(1).forEach((n, i) => liga(nodes[i].name, n.name));
 salvar('notificador-alertas.json', 'Notificador de Alertas');
+
+const abaP = n => ({ documentId: { __rl: true, mode: 'id', value: "={{ $('Planilha').first().json.id_planilha }}" }, sheetName: { __rl: true, mode: 'name', value: n } });
+no('Todo dia às 8h e às 19h', 'scheduleTrigger', 1.3, 0, 0, { rule: { interval: [{ field: 'days', triggerAtHour: 8 }, { field: 'days', triggerAtHour: 19 }] } });
+no('Executar manualmente', 'manualTrigger', 1, 0, 200, {});
+no('Planilha', 'set', 3.4, 220, 0, { mode: 'manual', assignments: { assignments: [{ id: 'id_planilha', name: 'id_planilha', value: PLANILHA, type: 'string' }] }, options: {} });
+no('Ler Fundos', 'googleSheets', 4.7, 440, 0, { ...abaP('Fundos'), options: {} }, unico);
+no('Ler Alertas', 'googleSheets', 4.7, 660, 0, { ...abaP('Alertas'), options: {} }, { ...unico, alwaysOutputData: true });
+no('Montar consultas', 'code', 2, 880, 0, codigo('montar-consultas.js'));
+no('Consultar Fundos.NET', 'httpRequest', 4.4, 1100, 0, { method: 'GET', url: '={{ $json.url }}', sendHeaders: true, specifyHeaders: 'keypair',
+  headerParameters: { parameters: [{ name: 'X-Requested-With', value: 'XMLHttpRequest' }] },
+  options: { timeout: 40000, batching: { batch: { batchSize: 1, batchInterval: 1000 } }, response: { response: { responseFormat: 'json' } } } },
+  { retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' });
+no('Filtrar novos', 'code', 2, 1600, 0, codigo('filtrar-fatos.js'));
+no('Registrar Alertas', 'googleSheets', 4.7, 1824, 0, { operation: 'append', ...abaP('Alertas'),
+  columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: [], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
+no('Chamar Notificador', 'executeWorkflow', 1.2, 1600, 240, chamada("={{ $('Planilha').first().json.id_planilha }}"), unico);
+no('Conferir consultas', 'code', 2, 1600, 480, codigo('conferir-consultas.js'));
+liga('Executar manualmente', 'Planilha');
+const monitor = ['Todo dia às 8h e às 19h', 'Planilha', 'Ler Fundos', 'Ler Alertas', 'Montar consultas', 'Consultar Fundos.NET', 'Filtrar novos', 'Registrar Alertas'];
+monitor.slice(1).forEach((n, i) => liga(monitor[i], n));
+liga('Consultar Fundos.NET', 'Chamar Notificador'); liga('Consultar Fundos.NET', 'Conferir consultas');
+salvar('monitor-fatos-relevantes.json', 'Monitor de Fatos Relevantes');

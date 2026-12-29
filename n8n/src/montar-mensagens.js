@@ -20,18 +20,24 @@ if (!pendentes.length) return [];
 
 const porFundo = lista => { const g = {}; for (const a of lista) (g[a.ticker] ??= []).push(a); return Object.entries(g); };
 const baixa = a => String(a.tipo_alerta).includes('baixa relevância');
-const blocos = porFundo(pendentes.filter(a => !baixa(a))).map(([t, l]) => {
+const link = id => `https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?id=${id}`;
+const fatos = pendentes.filter(a => String(a.chave).startsWith('FATO|')), variacoes = pendentes.filter(a => !fatos.includes(a));
+const blocos = fatos.map((a, i) => ({ alertas: [a], texto: [...(i ? [] : ['*Fatos relevantes*']), `*${a.ticker}* ${nomes[a.ticker] ?? ''}`.trim(),
+  `• Publicado em ${a.chave.split('|')[2]}${String(a.tipo_alerta).includes('reapresentação') ? ' (reapresentação)' : ''}`, link(a.id_documento)].join('\n') }));
+blocos.push(...porFundo(variacoes.filter(a => !baixa(a))).map(([t, l]) => {
   // Nos informes da CVM, id_documento é só o número da versão; nos relatórios, é o código no Fundos.NET.
-  const docs = [...new Set(l.map(a => +a.id_documento).filter(d => d > 1000))].map(d => `https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?id=${d}`);
+  const docs = [...new Set(l.map(a => +a.id_documento).filter(d => d > 1000))].map(link);
   if (l.some(a => +a.id_documento <= 1000)) docs.push('informe mensal da CVM');
   return { alertas: l, texto: [`*${t}* ${nomes[t] ?? ''}`.trim(), ...l.map(linha), `Fonte: ${docs.join(' e ')}`].join('\n') };
-});
-const fracos = porFundo(pendentes.filter(baixa));
+}));
+const fracos = porFundo(variacoes.filter(baixa));
 if (fracos.length) blocos.push({ alertas: fracos.flatMap(([, l]) => l),
   texto: ['*Baixa relevância* (menos de 0,5 ponto percentual)', ...fracos.flatMap(([t, l]) => l.map(a => linha(a).replace('• ', `• ${t}, `)))].join('\n') });
 
 const limite = typeof config.limite_variacao === 'number' ? `${br(config.limite_variacao * 100, 0, 1)}%` : config.limite_variacao;
-const n = pendentes.length, titulo = `*Alerta de FIIs*: ${n} ${n === 1 ? 'indicador variou' : 'indicadores variaram'} mais de ${limite}`;
+const n = variacoes.length, nf = fatos.length;
+const titulo = '*Alerta de FIIs*: ' + [nf && `${nf} ${nf === 1 ? 'fato relevante publicado' : 'fatos relevantes publicados'}`,
+  n && `${n} ${n === 1 ? 'indicador variou' : 'indicadores variaram'} mais de ${limite}`].filter(Boolean).join(' e ');
 const partes = [];
 for (const b of blocos) {
   const p = partes.at(-1);

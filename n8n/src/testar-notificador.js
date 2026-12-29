@@ -27,6 +27,11 @@ const muitos = Array.from({ length: 90 }, (_, i) => ({ ...A[1], ticker: `F${i}`,
 const partes = msg(muitos, {});
 assert(partes.length > 1 && partes.every(p => p.texto.length <= 4096));
 assert.equal(new Set(partes.flatMap(p => p.linhas)).size, 90);
+const FATO = { row_number: 50, chave: 'FATO|1420699|24/12/2026 09:59', ticker: 'PVBI11', tipo_alerta: 'Fato relevante (reapresentação)', metrica: '', id_documento: 1420699, status_envio: 'pendente' };
+const [mf] = msg([FATO], {}), [mm] = msg([...A, FATO], {});
+console.log('\n' + mf.texto);
+assert(mf.texto.startsWith('*Alerta de FIIs*: 1 fato relevante publicado\n') && mf.texto.includes('24/12/2026 09:59 (reapresentação)'));
+assert(mm.texto.includes('1 fato relevante publicado e 7 indicadores variaram') && mm.linhas.length === 8);
 const conf = r => rodar('conferir-envio.js', { 'Pode enviar?': env }, r);
 const ok = { statusCode: 200, queueId: 'q', messageId: 'm' };
 assert(conf([ok, ok]).length === 7 && conf([ok, ok]).every(x => x.status_envio === 'enviado'));
