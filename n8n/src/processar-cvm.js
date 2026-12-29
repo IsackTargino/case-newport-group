@@ -87,7 +87,7 @@ for (const [k, { v, l }] of Object.entries(vigentes(dados.trimestral_fii_imovel,
   const erroVac = vac > 0.5 ? 'Vacância acima de 50%: possível ocupação informada no lugar da vacância' : '';
   const entrega = geralT[k]?.l[0].Data_Entrega ?? '';
   add(f, m, 'ABL', abl, 'm2', 'Soma da área dos imóveis de renda acabados, sem ajuste de participação', 'CVM trimestral', v, entrega,
-    semArea ? `${semArea} de ${r.length} imóveis sem área informada` : '', 'S');
+    semArea ? `${semArea} de ${r.length} imóveis sem área informada` : '', 'N');
   if (abl) add(f, m, 'VACANCIA_FISICA', vac, 'fracao', 'Média da vacância dos imóveis ponderada pela área', 'CVM trimestral', v, entrega, erroVac, 'N');
   for (const x of r) imoveis.push({
     ticker: f.ticker, trimestre: `${Math.ceil(+m.slice(5) / 3)}T${m.slice(2, 4)}`, nome_imovel: x.Nome_Imovel, endereco: x.Endereco, area_m2: num(x.Area),
