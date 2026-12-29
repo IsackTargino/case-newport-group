@@ -33,14 +33,14 @@ const dados = {}, anos = {};
 const itens = $input.all();
 for (let i = 0; i < itens.length; i++) {
   for (const [chave, b] of Object.entries(itens[i].binary ?? {})) {
-    const tipo = (b.fileName ?? '').match(/(mensal_fii_geral|mensal_fii_ativo_passivo|trimestral_fii_geral|trimestral_fii_imovel)_\d{4}\.csv$/)?.[1];
+    const tipo = (b.fileName ?? '').match(/(mensal_fii_geral|mensal_fii_ativo_passivo|mensal_fii_complemento|trimestral_fii_geral|trimestral_fii_imovel)_\d{4}\.csv$/)?.[1];
     if (!tipo) continue;
     anos[tipo] = Math.max(anos[tipo] ?? 0, +b.fileName.match(/_(\d{4})\.csv$/)[1]);
     const buf = await this.helpers.getBinaryDataBuffer(i, chave);
     (dados[tipo] ??= []).push(...lerCsv(buf.toString('latin1')).filter(x => porCnpj[x.CNPJ_Fundo_Classe]));
   }
 }
-for (const t of ['mensal_fii_geral', 'mensal_fii_ativo_passivo', 'trimestral_fii_geral', 'trimestral_fii_imovel'])
+for (const t of ['mensal_fii_geral', 'mensal_fii_ativo_passivo', 'mensal_fii_complemento', 'trimestral_fii_geral', 'trimestral_fii_imovel'])
   if (!dados[t]?.length) throw new Error(`Arquivo da CVM ausente ou vazio: ${t}`);
 
 // No início do ano o arquivo novo ainda não existe; depois disso, a falta dele é falha de download.
@@ -63,7 +63,7 @@ const add = (f, m, metrica, valor, unidade, criterio, origem, versao, entrega, e
   ticker: f.ticker, mes_referencia: `${m}-01`, metrica, valor: cent(valor), unidade, criterio, origem, id_documento: versao,
   pagina: '', trecho: erro, data_entrega: entrega, status: erro ? 'revisar' : 'aprovado', principal, gravado_em: hoje });
 
-const geralM = vigentes(dados.mensal_fii_geral, MESES);
+const geralM = vigentes(dados.mensal_fii_geral, MESES), compl = vigentes(dados.mensal_fii_complemento, MESES);
 for (const [k, { v, l: [x] }] of Object.entries(vigentes(dados.mensal_fii_ativo_passivo, MESES))) {
   const [cnpj, m] = k.split('|'), f = porCnpj[cnpj];
   if (f.tipo !== 'Tijolo') continue;
@@ -75,6 +75,13 @@ for (const [k, { v, l: [x] }] of Object.entries(vigentes(dados.mensal_fii_ativo_
   const erro = ltv > 1 ? 'LTV acima de 100%' : !divida && outros > 0.02 ? 'Dívida zerada com outros valores a pagar altos: possível reclassificação' : '';
   add(f, m, 'LTV', ltv, 'fracao', 'Obrigações por aquisição e securitização / imóveis e participações, valor contábil', 'CVM mensal', v,
     geralM[k]?.l[0].Data_Entrega ?? '', erro, 'S');
+  // Insumos do valor/m². principal N: não aparecem no Painel nem geram alerta.
+  const insumo = (metrica, valor, unidade, criterio) => valor > 0 && add(f, m, metrica, valor, unidade, criterio, 'CVM mensal', v, geralM[k]?.l[0].Data_Entrega ?? '', '', 'N');
+  // KNRI11: o Biosquare está em sociedade e sua área é descontada no cálculo; aqui entram só os imóveis diretos.
+  const sociedades = f.ticker === 'KNRI11' ? 0 : num(x.Acoes_Sociedades_Atividades_FII) + num(x.Cotas_Sociedades_Atividades_FII);
+  insumo('IMOVEIS_CONTABEIS', num(x.Direitos_Bens_Imoveis) + sociedades, 'reais', f.ticker === 'KNRI11' ? 'Imóveis diretos' : 'Imóveis e participações em sociedades, sem cotas de FII');
+  insumo('PATRIMONIO_LIQUIDO', num(compl[k]?.l[0].Patrimonio_Liquido), 'reais', 'Patrimônio líquido');
+  insumo('COTAS_EMITIDAS', num(compl[k]?.l[0].Cotas_Emitidas), 'cotas', 'Cotas emitidas');
 }
 const geralT = vigentes(dados.trimestral_fii_geral, TRIMESTRES);
 for (const [k, { v, l }] of Object.entries(vigentes(dados.trimestral_fii_imovel, TRIMESTRES))) {
