@@ -393,6 +393,47 @@
           "handlingExtraData": "ignoreIt"
         }
       }
+    },
+    {
+      "id": "no-18",
+      "name": "Chamar Notificador",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2090,
+        880
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bZ7bt5wPFkwZwkKQ"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_planilha": "1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ]
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "executeOnce": true
     }
   ],
   "connections": {
@@ -545,6 +586,11 @@
         [
           {
             "node": "Comparar meses",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Chamar Notificador",
             "type": "main",
             "index": 0
           }

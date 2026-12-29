@@ -1,7 +1,8 @@
-// Gera n8n/leitor-informacoes.json a partir de processar-cvm.js e comparar-variacoes.js. Uso: node gerar-workflow.js
+// Gera n8n/leitor-informacoes.json e n8n/notificador-alertas.json a partir dos códigos desta pasta. Uso: node gerar-workflow.js
 const fs = require('fs'), path = require('path');
 const PLANILHA = '1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA';
-const nodes = [], connections = {};
+const NOTIFICADOR = 'bZ7bt5wPFkwZwkKQ'; // id do Notificador na instância; muda se ele for importado de novo
+let nodes = [], connections = {};
 const no = (name, type, typeVersion, x, y, parameters, extra = {}) => nodes.push({ id: `no-${nodes.length + 1}`, name, type: `n8n-nodes-base.${type}`, typeVersion, position: [x, y], parameters, ...extra });
 const liga = (a, b, saida = 0) => { const m = (connections[a] ??= { main: [] }).main; while (m.length <= saida) m.push([]); m[saida].push({ node: b, type: 'main', index: 0 }); };
 const aba = n => ({ documentId: { __rl: true, mode: 'id', value: PLANILHA }, sheetName: { __rl: true, mode: 'name', value: n } });
@@ -29,6 +30,9 @@ no('Ler Alertas', 'googleSheets', 4.7, 1650, 640, { ...aba('Alertas'), options: 
 no('Ler Config', 'googleSheets', 4.7, 1870, 640, { ...aba('Config'), options: {} }, unico);
 no('Comparar meses', 'code', 2, 2090, 640, { jsCode: fs.readFileSync(path.join(__dirname, 'comparar-variacoes.js'), 'utf8') });
 gravar('Alertas', 640, 'Registrar Alertas', 2310);
+no('Chamar Notificador', 'executeWorkflow', 1.2, 2090, 880, { source: 'database', workflowId: { __rl: true, mode: 'id', value: NOTIFICADOR },
+  workflowInputs: { mappingMode: 'defineBelow', value: { id_planilha: PLANILHA }, matchingColumns: [], schema: [{ id: 'id_planilha', displayName: 'id_planilha', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' }] },
+  mode: 'once', options: { waitForSubWorkflow: true } }, unico);
 
 liga('Executar manualmente', 'Ler Fundos');
 const cadeia = ['Toda segunda às 7h', 'Ler Fundos', 'Ler Indicadores', 'Ler Imóveis', 'Listar arquivos', 'Baixar da CVM', 'Descompactar', 'Processar CVM', 'É indicador?'];
@@ -36,5 +40,28 @@ cadeia.slice(1).forEach((n, i) => liga(cadeia[i], n));
 liga('É indicador?', 'Gravar Indicadores', 0); liga('É indicador?', 'Gravar Imóveis', 1);
 const comparacao = ['Descompactar', 'Reler Indicadores', 'Ler Alertas', 'Ler Config', 'Comparar meses', 'Registrar Alertas'];
 comparacao.slice(1).forEach((n, i) => liga(comparacao[i], n));
-const wf = { name: 'Leitor de Informações', nodes, connections, settings: { executionOrder: 'v1', timezone: 'America/Sao_Paulo' } };
-fs.writeFileSync(path.join(__dirname, '..', 'leitor-informacoes.json'), JSON.stringify(wf, null, 2) + '\n');
+liga('Ler Config', 'Chamar Notificador'); // depois do registro, mesmo sem alerta novo: reenvia os que falharam
+const salvar = (arquivo, name) => {
+  const wf = { name, nodes, connections, settings: { executionOrder: 'v1', timezone: 'America/Sao_Paulo' } };
+  fs.writeFileSync(path.join(__dirname, '..', arquivo), JSON.stringify(wf, null, 2) + '\n');
+  nodes = []; connections = {};
+};
+salvar('leitor-informacoes.json', 'Leitor de Informações');
+
+const codigo = a => ({ jsCode: fs.readFileSync(path.join(__dirname, a), 'utf8') });
+const abaN = n => ({ documentId: { __rl: true, mode: 'id', value: "={{ $('Quando chamado pelo Leitor').first().json.id_planilha }}" }, sheetName: { __rl: true, mode: 'name', value: n } });
+no('Quando chamado pelo Leitor', 'executeWorkflowTrigger', 1.1, 0, 0, { inputSource: 'workflowInputs', workflowInputs: { values: [{ name: 'id_planilha', type: 'string' }] } });
+['Alertas', 'Config', 'Fundos'].forEach((n, i) => no(`Ler ${n}`, 'googleSheets', 4.7, 220 * (i + 1), 0, { ...abaN(n), options: {} }, unico));
+no('Montar mensagens', 'code', 2, 880, 0, codigo('montar-mensagens.js'));
+no('Pode enviar?', 'if', 2.2, 1100, 0, { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, combinator: 'and',
+  conditions: [{ id: 'enviar', leftValue: '={{ $json.enviar }}', rightValue: true, operator: { type: 'boolean', operation: 'true', singleValue: true } }] }, options: {} });
+// Sem nova tentativa automática: repetir o POST poderia duplicar a mensagem no WhatsApp.
+no('Enviar pela Uzapi', 'httpRequest', 4.4, 1320, 0, { method: 'POST', url: '=https://api.uzapi.com.br/v1/{{ encodeURIComponent($json.phone_id) }}/messages',
+  authentication: 'genericCredentialType', genericAuthType: 'httpBearerAuth', sendBody: true, contentType: 'json', specifyBody: 'json',
+  jsonBody: "={{ JSON.stringify({ to: $json.para, type: 'text', text: { body: $json.texto, preview_url: false } }) }}",
+  options: { timeout: 30000, batching: { batch: { batchSize: 1, batchInterval: 2000 } } } }, { disabled: true, onError: 'continueRegularOutput' });
+no('Conferir envio', 'code', 2, 1540, 0, codigo('conferir-envio.js'));
+no('Atualizar Alertas', 'googleSheets', 4.7, 1760, 0, { operation: 'update', ...abaN('Alertas'),
+  columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: ['row_number'], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
+nodes.slice(1).forEach((n, i) => liga(nodes[i].name, n.name));
+salvar('notificador-alertas.json', 'Notificador de Alertas');

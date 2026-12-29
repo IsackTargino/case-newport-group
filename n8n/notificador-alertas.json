@@ -1,0 +1,317 @@
+{
+  "name": "Notificador de Alertas",
+  "nodes": [
+    {
+      "id": "no-1",
+      "name": "Quando chamado pelo Leitor",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "no-2",
+      "name": "Ler Alertas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Quando chamado pelo Leitor').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Alertas"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-3",
+      "name": "Ler Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Quando chamado pelo Leitor').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Config"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-4",
+      "name": "Ler Fundos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Quando chamado pelo Leitor').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Fundos"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "no-5",
+      "name": "Montar mensagens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: junta os alertas pendentes em mensagens agrupadas por fundo, uma cópia por destinatário.\nconst LIMITE = 3800; // a Uzapi aceita até 4096 caracteres por mensagem\nconst NOMES = { ABL: 'ABL', VACANCIA_FISICA: 'Vacância física', VACANCIA_FINANCEIRA: 'Vacância financeira', WAULT: 'WAULT', LTV: 'LTV' };\nconst br = (n, min, max) => {\n  let [i, d = ''] = Math.abs(n).toFixed(max).split('.');\n  while (d.length > min && d.endsWith('0')) d = d.slice(0, -1);\n  return (n < 0 ? '−' : '') + i.replace(/\\B(?=(\\d{3})+$)/g, '.') + (d ? ',' + d : '');\n};\nconst valor = (m, v) => m === 'ABL' ? `${br(+v, 0, 0)} m²` : m === 'WAULT' ? `${br(+v, 1, 2)} anos` : `${br(v * 100, 1, 2)}%`;\nconst mes = v => { const s = String(v ?? ''), m = s.match(/^(\\d{4})-(\\d{2})/); return m ? `${m[2]}/${m[1]}` : s.replace(/^\\d{1,2}\\/(?=\\d{1,2}\\/\\d{4}$)/, ''); };\nconst linha = a => {\n  const v = a.variacao_relativa, variacao = v === '' || v == null ? 'saiu de zero' : `${v > 0 ? '+' : ''}${br(v * 100, 1, 1)}%`;\n  return `• ${NOMES[a.metrica] ?? a.metrica}: ${valor(a.metrica, a.valor_anterior)} → ${valor(a.metrica, a.valor_atual)} (${variacao}), ref. ${mes(a.mes_referencia)}`;\n};\n\nconst config = Object.fromEntries($('Ler Config').all().map(i => [i.json.parametro, i.json.valor]));\nconst nomes = Object.fromEntries($('Ler Fundos').all().map(i => [i.json.ticker, i.json.nome]));\nconst pendentes = $('Ler Alertas').all().map(i => i.json).filter(a => a.chave && /^(pendente|erro)/.test(a.status_envio));\nif (!pendentes.length) return [];\n\nconst porFundo = lista => { const g = {}; for (const a of lista) (g[a.ticker] ??= []).push(a); return Object.entries(g); };\nconst baixa = a => String(a.tipo_alerta).includes('baixa relevância');\nconst blocos = porFundo(pendentes.filter(a => !baixa(a))).map(([t, l]) => {\n  // Nos informes da CVM, id_documento é só o número da versão; nos relatórios, é o código no Fundos.NET.\n  const docs = [...new Set(l.map(a => +a.id_documento).filter(d => d > 1000))].map(d => `https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?id=${d}`);\n  if (l.some(a => +a.id_documento <= 1000)) docs.push('informe mensal da CVM');\n  return { alertas: l, texto: [`*${t}* ${nomes[t] ?? ''}`.trim(), ...l.map(linha), `Fonte: ${docs.join(' e ')}`].join('\\n') };\n});\nconst fracos = porFundo(pendentes.filter(baixa));\nif (fracos.length) blocos.push({ alertas: fracos.flatMap(([, l]) => l),\n  texto: ['*Baixa relevância* (menos de 0,5 ponto percentual)', ...fracos.flatMap(([t, l]) => l.map(a => linha(a).replace('• ', `• ${t}, `)))].join('\\n') });\n\nconst limite = typeof config.limite_variacao === 'number' ? `${br(config.limite_variacao * 100, 0, 1)}%` : config.limite_variacao;\nconst n = pendentes.length, titulo = `*Alerta de FIIs*: ${n} ${n === 1 ? 'indicador variou' : 'indicadores variaram'} mais de ${limite}`;\nconst partes = [];\nfor (const b of blocos) {\n  const p = partes.at(-1);\n  if (p && p.texto.length + b.texto.length + 2 <= LIMITE) { p.texto += '\\n\\n' + b.texto; p.alertas.push(...b.alertas); }\n  else partes.push({ texto: (partes.length ? '*Alerta de FIIs* (continuação)' : titulo) + '\\n\\n' + b.texto, alertas: [...b.alertas] });\n}\n\n// Telefones com DDI e DDD, separados por vírgula, ponto e vírgula ou quebra de linha.\nconst destinatarios = [...new Set(String(config.whatsapp_destinatarios ?? '').split(/[,;\\n]+/).map(t => t.replace(/\\D/g, '')).filter(Boolean))];\nconst phoneId = String(config.uzapi_phone_number_id ?? '').trim();\nconst motivo = String(config.envio_ativo ?? '').trim().toUpperCase() !== 'S' ? 'envio_ativo diferente de S na aba Config'\n  : !phoneId ? 'uzapi_phone_number_id vazio na aba Config' : !destinatarios.length ? 'whatsapp_destinatarios vazio na aba Config' : '';\nconst linhas = p => p.alertas.map(a => a.row_number);\nif (motivo) return partes.map(p => ({ json: { enviar: false, motivo, texto: p.texto, linhas: linhas(p) } }));\nreturn partes.flatMap(p => destinatarios.map(para => ({ json: { enviar: true, para, phone_id: phoneId, texto: p.texto, linhas: linhas(p) } })));\n"
+      }
+    },
+    {
+      "id": "no-6",
+      "name": "Pode enviar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "enviar",
+              "leftValue": "={{ $json.enviar }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "no-7",
+      "name": "Enviar pela Uzapi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.uzapi.com.br/v1/{{ encodeURIComponent($json.phone_id) }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.para, type: 'text', text: { body: $json.texto, preview_url: false } }) }}",
+        "options": {
+          "timeout": 30000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 2000
+            }
+          }
+        }
+      },
+      "disabled": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "no-8",
+      "name": "Conferir envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code do n8n: cruza cada resposta da Uzapi com a mensagem enviada e atualiza o status dos alertas.\n// O sucesso indica que a Uzapi pôs a mensagem na fila; não confirma que ela chegou ao celular.\nconst mensagens = $('Pode enviar?').all(0).map(i => i.json);\nconst respostas = $input.all().map(i => i.json);\nconst porLinha = {};\nmensagens.forEach((m, i) => {\n  const r = respostas[i] ?? {}, ok = !r.error && Boolean(r.queueId || r.messageId);\n  const detalhe = typeof r.error === 'string' ? r.error : r.error?.message ?? 'resposta sem código de mensagem';\n  for (const l of m.linhas) { const p = (porLinha[l] ??= { ok: 0, total: 0, erro: '' }); p.total++; if (ok) p.ok++; else p.erro = String(detalhe).slice(0, 120); }\n});\nconst agora = $now.toFormat('yyyy-MM-dd HH:mm');\nreturn Object.entries(porLinha).map(([l, p]) => ({ json: { row_number: +l,\n  status_envio: p.ok === p.total ? 'enviado' : p.ok ? `enviado a ${p.ok} de ${p.total}: ${p.erro}` : `erro: ${p.erro}`, enviado_em: p.ok ? agora : '' } }));\n"
+      }
+    },
+    {
+      "id": "no-9",
+      "name": "Atualizar Alertas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Quando chamado pelo Leitor').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Alertas"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED",
+          "handlingExtraData": "ignoreIt"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Quando chamado pelo Leitor": {
+      "main": [
+        [
+          {
+            "node": "Ler Alertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Alertas": {
+      "main": [
+        [
+          {
+            "node": "Ler Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Config": {
+      "main": [
+        [
+          {
+            "node": "Ler Fundos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Fundos": {
+      "main": [
+        [
+          {
+            "node": "Montar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Pode enviar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode enviar?": {
+      "main": [
+        [
+          {
+            "node": "Enviar pela Uzapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar pela Uzapi": {
+      "main": [
+        [
+          {
+            "node": "Conferir envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir envio": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Alertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  }
+}
