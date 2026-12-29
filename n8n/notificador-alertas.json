@@ -24,11 +24,41 @@
     },
     {
       "id": "no-2",
+      "name": "Contatos",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "whatsapp_destinatarios",
+              "name": "whatsapp_destinatarios",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "uzapi_phone_number_id",
+              "name": "uzapi_phone_number_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "no-3",
       "name": "Ler Alertas",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        220,
+        448,
         0
       ],
       "parameters": {
@@ -47,12 +77,12 @@
       "executeOnce": true
     },
     {
-      "id": "no-3",
+      "id": "no-4",
       "name": "Ler Config",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        440,
+        672,
         0
       ],
       "parameters": {
@@ -71,12 +101,12 @@
       "executeOnce": true
     },
     {
-      "id": "no-4",
+      "id": "no-5",
       "name": "Ler Fundos",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        660,
+        896,
         0
       ],
       "parameters": {
@@ -95,25 +125,25 @@
       "executeOnce": true
     },
     {
-      "id": "no-5",
+      "id": "no-6",
       "name": "Montar mensagens",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
+        1120,
         0
       ],
       "parameters": {
-        "jsCode": "// Nó Code do n8n: junta os alertas pendentes em mensagens agrupadas por fundo, uma cópia por destinatário.\nconst LIMITE = 3800; // a Uzapi aceita até 4096 caracteres por mensagem\nconst NOMES = { ABL: 'ABL', VACANCIA_FISICA: 'Vacância física', VACANCIA_FINANCEIRA: 'Vacância financeira', WAULT: 'WAULT', LTV: 'LTV',\n  VALOR_M2_MERCADO: 'Valor/m² a mercado', VALOR_M2_CONTABIL: 'Valor/m² contábil', PRECO_GARANTIA: 'Preço por R$ 1 de garantia' };\nconst calculada = a => a.metrica.startsWith('VALOR_M2_') || a.metrica === 'PRECO_GARANTIA';\nconst br = (n, min, max) => {\n  let [i, d = ''] = Math.abs(n).toFixed(max).split('.');\n  while (d.length > min && d.endsWith('0')) d = d.slice(0, -1);\n  return (n < 0 ? '−' : '') + i.replace(/\\B(?=(\\d{3})+$)/g, '.') + (d ? ',' + d : '');\n};\nconst valor = (m, v) => m.startsWith('VALOR_M2_') ? `R$ ${br(+v, 0, 0)}` : m === 'PRECO_GARANTIA' ? `R$ ${br(+v, 2, 2)}` : m === 'ABL' ? `${br(+v, 0, 0)} m²` : m === 'WAULT' ? `${br(+v, 1, 2)} anos` : `${br(v * 100, 1, 2)}%`;\nconst mes = v => { const s = String(v ?? ''), m = s.match(/^(\\d{4})-(\\d{2})/); return m ? `${m[2]}/${m[1]}` : s.replace(/^\\d{1,2}\\/(?=\\d{1,2}\\/\\d{4}$)/, ''); };\nconst linha = a => {\n  const v = a.variacao_relativa, variacao = v === '' || v == null ? 'saiu de zero' : `${v > 0 ? '+' : ''}${br(v * 100, 1, 1)}%`;\n  return `• ${NOMES[a.metrica] ?? a.metrica}: ${valor(a.metrica, a.valor_anterior)} → ${valor(a.metrica, a.valor_atual)} (${variacao}), ref. ${mes(a.mes_referencia)}`;\n};\n\nconst config = Object.fromEntries($('Ler Config').all().map(i => [i.json.parametro, i.json.valor]));\nconst nomes = Object.fromEntries($('Ler Fundos').all().map(i => [i.json.ticker, i.json.nome]));\nconst pendentes = $('Ler Alertas').all().map(i => i.json).filter(a => a.chave && /^(pendente|erro)/.test(a.status_envio));\nif (!pendentes.length) return [];\n\nconst porFundo = lista => { const g = {}; for (const a of lista) (g[a.ticker] ??= []).push(a); return Object.entries(g); };\nconst baixa = a => String(a.tipo_alerta).includes('baixa relevância');\nconst link = id => `https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?id=${id}`;\nconst fatos = pendentes.filter(a => String(a.chave).startsWith('FATO|')), variacoes = pendentes.filter(a => !fatos.includes(a));\nconst blocos = fatos.map((a, i) => ({ alertas: [a], texto: [...(i ? [] : ['*Fatos relevantes*']), `*${a.ticker}* ${nomes[a.ticker] ?? ''}`.trim(),\n  `• Publicado em ${a.chave.split('|')[2]}${String(a.tipo_alerta).includes('reapresentação') ? ' (reapresentação)' : ''}`, link(a.id_documento)].join('\\n') }));\nblocos.push(...porFundo(variacoes.filter(a => !baixa(a))).map(([t, l]) => {\n  // Nos informes da CVM, id_documento é só o número da versão; nos relatórios, é o código no Fundos.NET.\n  const docs = [...new Set(l.map(a => +a.id_documento).filter(d => d > 1000))].map(link);\n  if (l.some(a => !calculada(a) && +a.id_documento <= 1000)) docs.push('informe mensal da CVM');\n  if (l.some(calculada)) docs.push('cálculo com B3, CVM e relatórios');\n  return { alertas: l, texto: [`*${t}* ${nomes[t] ?? ''}`.trim(), ...l.map(linha), `Fonte: ${docs.join(' e ')}`].join('\\n') };\n}));\nconst fracos = porFundo(variacoes.filter(baixa));\nif (fracos.length) blocos.push({ alertas: fracos.flatMap(([, l]) => l),\n  texto: ['*Baixa relevância* (menos de 0,5 ponto percentual)', ...fracos.flatMap(([t, l]) => l.map(a => linha(a).replace('• ', `• ${t}, `)))].join('\\n') });\n\nconst limite = typeof config.limite_variacao === 'number' ? `${br(config.limite_variacao * 100, 0, 1)}%` : config.limite_variacao;\nconst n = variacoes.length, nf = fatos.length;\nconst titulo = '*Alerta de FIIs*: ' + [nf && `${nf} ${nf === 1 ? 'fato relevante publicado' : 'fatos relevantes publicados'}`,\n  n && `${n} ${n === 1 ? 'indicador variou' : 'indicadores variaram'} mais de ${limite}`].filter(Boolean).join(' e ');\nconst partes = [];\nfor (const b of blocos) {\n  const p = partes.at(-1);\n  if (p && p.texto.length + b.texto.length + 2 <= LIMITE) { p.texto += '\\n\\n' + b.texto; p.alertas.push(...b.alertas); }\n  else partes.push({ texto: (partes.length ? '*Alerta de FIIs* (continuação)' : titulo) + '\\n\\n' + b.texto, alertas: [...b.alertas] });\n}\n\n// Telefones com DDI e DDD, separados por vírgula, ponto e vírgula ou quebra de linha.\nconst destinatarios = [...new Set(String(config.whatsapp_destinatarios ?? '').split(/[,;\\n]+/).map(t => t.replace(/\\D/g, '')).filter(Boolean))];\nconst phoneId = String(config.uzapi_phone_number_id ?? '').trim();\nconst motivo = String(config.envio_ativo ?? '').trim().toUpperCase() !== 'S' ? 'envio_ativo diferente de S na aba Config'\n  : !phoneId ? 'uzapi_phone_number_id vazio na aba Config' : !destinatarios.length ? 'whatsapp_destinatarios vazio na aba Config' : '';\nconst linhas = p => p.alertas.map(a => a.row_number);\nif (motivo) return partes.map(p => ({ json: { enviar: false, motivo, texto: p.texto, linhas: linhas(p) } }));\nreturn partes.flatMap(p => destinatarios.map(para => ({ json: { enviar: true, para, phone_id: phoneId, texto: p.texto, linhas: linhas(p) } })));\n"
+        "jsCode": "// Nó Code do n8n: junta os alertas pendentes em mensagens agrupadas por fundo, uma cópia por destinatário.\nconst LIMITE = 3800; // a Uzapi aceita até 4096 caracteres por mensagem\nconst NOMES = { ABL: 'ABL', VACANCIA_FISICA: 'Vacância física', VACANCIA_FINANCEIRA: 'Vacância financeira', WAULT: 'WAULT', LTV: 'LTV',\n  VALOR_M2_MERCADO: 'Valor/m² a mercado', VALOR_M2_CONTABIL: 'Valor/m² contábil', PRECO_GARANTIA: 'Preço por R$ 1 de garantia' };\nconst calculada = a => a.metrica.startsWith('VALOR_M2_') || a.metrica === 'PRECO_GARANTIA';\nconst br = (n, min, max) => {\n  let [i, d = ''] = Math.abs(n).toFixed(max).split('.');\n  while (d.length > min && d.endsWith('0')) d = d.slice(0, -1);\n  return (n < 0 ? '−' : '') + i.replace(/\\B(?=(\\d{3})+$)/g, '.') + (d ? ',' + d : '');\n};\nconst valor = (m, v) => m.startsWith('VALOR_M2_') ? `R$ ${br(+v, 0, 0)}` : m === 'PRECO_GARANTIA' ? `R$ ${br(+v, 2, 2)}` : m === 'ABL' ? `${br(+v, 0, 0)} m²` : m === 'WAULT' ? `${br(+v, 1, 2)} anos` : `${br(v * 100, 1, 2)}%`;\nconst mes = v => { const s = String(v ?? ''), m = s.match(/^(\\d{4})-(\\d{2})/); return m ? `${m[2]}/${m[1]}` : s.replace(/^\\d{1,2}\\/(?=\\d{1,2}\\/\\d{4}$)/, ''); };\nconst linha = a => {\n  const v = a.variacao_relativa, variacao = v === '' || v == null ? 'saiu de zero' : `${v > 0 ? '+' : ''}${br(v * 100, 1, 1)}%`;\n  return `• ${NOMES[a.metrica] ?? a.metrica}: ${valor(a.metrica, a.valor_anterior)} → ${valor(a.metrica, a.valor_atual)} (${variacao}), ref. ${mes(a.mes_referencia)}`;\n};\n\nconst config = Object.fromEntries($('Ler Config').all().map(i => [i.json.parametro, i.json.valor]));\nconst nomes = Object.fromEntries($('Ler Fundos').all().map(i => [i.json.ticker, i.json.nome]));\nconst pendentes = $('Ler Alertas').all().map(i => i.json).filter(a => a.chave && /^(pendente|erro)/.test(a.status_envio));\nif (!pendentes.length) return [];\n\nconst porFundo = lista => { const g = {}; for (const a of lista) (g[a.ticker] ??= []).push(a); return Object.entries(g); };\nconst baixa = a => String(a.tipo_alerta).includes('baixa relevância');\nconst link = id => `https://fnet.bmfbovespa.com.br/fnet/publico/exibirDocumento?id=${id}`;\nconst fatos = pendentes.filter(a => String(a.chave).startsWith('FATO|')), variacoes = pendentes.filter(a => !fatos.includes(a));\nconst blocos = fatos.map((a, i) => ({ alertas: [a], texto: [...(i ? [] : ['*Fatos relevantes*']), `*${a.ticker}* ${nomes[a.ticker] ?? ''}`.trim(),\n  `• Publicado em ${a.chave.split('|')[2]}${String(a.tipo_alerta).includes('reapresentação') ? ' (reapresentação)' : ''}`, link(a.id_documento)].join('\\n') }));\nblocos.push(...porFundo(variacoes.filter(a => !baixa(a))).map(([t, l]) => {\n  // Nos informes da CVM, id_documento é só o número da versão; nos relatórios, é o código no Fundos.NET.\n  const docs = [...new Set(l.map(a => +a.id_documento).filter(d => d > 1000))].map(link);\n  if (l.some(a => !calculada(a) && +a.id_documento <= 1000)) docs.push('informe mensal da CVM');\n  if (l.some(calculada)) docs.push('cálculo com B3, CVM e relatórios');\n  return { alertas: l, texto: [`*${t}* ${nomes[t] ?? ''}`.trim(), ...l.map(linha), `Fonte: ${docs.join(' e ')}`].join('\\n') };\n}));\nconst fracos = porFundo(variacoes.filter(baixa));\nif (fracos.length) blocos.push({ alertas: fracos.flatMap(([, l]) => l),\n  texto: ['*Baixa relevância* (menos de 0,5 ponto percentual)', ...fracos.flatMap(([t, l]) => l.map(a => linha(a).replace('• ', `• ${t}, `)))].join('\\n') });\n\nconst limite = typeof config.limite_variacao === 'number' ? `${br(config.limite_variacao * 100, 0, 1)}%` : config.limite_variacao;\nconst n = variacoes.length, nf = fatos.length;\nconst titulo = '*Alerta de FIIs*: ' + [nf && `${nf} ${nf === 1 ? 'fato relevante publicado' : 'fatos relevantes publicados'}`,\n  n && `${n} ${n === 1 ? 'indicador variou' : 'indicadores variaram'} mais de ${limite}`].filter(Boolean).join(' e ');\nconst partes = [];\nfor (const b of blocos) {\n  const p = partes.at(-1);\n  if (p && p.texto.length + b.texto.length + 2 <= LIMITE) { p.texto += '\\n\\n' + b.texto; p.alertas.push(...b.alertas); }\n  else partes.push({ texto: (partes.length ? '*Alerta de FIIs* (continuação)' : titulo) + '\\n\\n' + b.texto, alertas: [...b.alertas] });\n}\n\n// Telefones com DDI e DDD, separados por vírgula, ponto e vírgula ou quebra de linha.\nconst contatos = $('Contatos').first().json; // ficam no n8n, e não na aba Config, porque a planilha é pública\nconst destinatarios = [...new Set(String(contatos.whatsapp_destinatarios ?? '').split(/[,;\\n]+/).map(t => t.replace(/\\D/g, '')).filter(Boolean))];\nconst phoneId = String(contatos.uzapi_phone_number_id ?? '').trim();\nconst motivo = String(config.envio_ativo ?? '').trim().toUpperCase() !== 'S' ? 'envio_ativo diferente de S na aba Config'\n  : !phoneId ? 'uzapi_phone_number_id vazio no nó Contatos' : !destinatarios.length ? 'whatsapp_destinatarios vazio no nó Contatos' : '';\nconst linhas = p => p.alertas.map(a => a.row_number);\nif (motivo) return partes.map(p => ({ json: { enviar: false, motivo, texto: p.texto, linhas: linhas(p) } }));\nreturn partes.flatMap(p => destinatarios.map(para => ({ json: { enviar: true, para, phone_id: phoneId, texto: p.texto, linhas: linhas(p) } })));\n"
       }
     },
     {
-      "id": "no-6",
+      "id": "no-7",
       "name": "Pode enviar?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1100,
+        1344,
         0
       ],
       "parameters": {
@@ -141,12 +171,12 @@
       }
     },
     {
-      "id": "no-7",
+      "id": "no-8",
       "name": "Enviar pela Uzapi",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        1320,
+        1568,
         0
       ],
       "parameters": {
@@ -172,12 +202,12 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "no-8",
+      "id": "no-9",
       "name": "Conferir envio",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1540,
+        1792,
         0
       ],
       "parameters": {
@@ -185,12 +215,12 @@
       }
     },
     {
-      "id": "no-9",
+      "id": "no-10",
       "name": "Atualizar Alertas",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        1760,
+        2016,
         0
       ],
       "parameters": {
@@ -222,6 +252,17 @@
   ],
   "connections": {
     "Quando chamado pelo Leitor": {
+      "main": [
+        [
+          {
+            "node": "Contatos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contatos": {
       "main": [
         [
           {

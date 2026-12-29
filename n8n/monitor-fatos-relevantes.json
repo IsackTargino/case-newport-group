@@ -8,7 +8,7 @@
       "typeVersion": 1.3,
       "position": [
         0,
-        0
+        96
       ],
       "parameters": {
         "rule": {
@@ -32,7 +32,7 @@
       "typeVersion": 1,
       "position": [
         0,
-        200
+        288
       ],
       "parameters": {}
     },
@@ -42,8 +42,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        220,
-        0
+        224,
+        192
       ],
       "parameters": {
         "mode": "manual",
@@ -66,8 +66,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        440,
-        0
+        448,
+        192
       ],
       "parameters": {
         "documentId": {
@@ -90,8 +90,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        660,
-        0
+        672,
+        192
       ],
       "parameters": {
         "documentId": {
@@ -115,8 +115,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
-        0
+        896,
+        192
       ],
       "parameters": {
         "jsCode": "// Nó Code do n8n: uma consulta por fundo ativo. Categoria 1 = Fato Relevante no Fundos.NET.\nreturn $('Ler Fundos').all().map(i => i.json).filter(f => f.ativo === 'S').map(f => ({ json: { ticker: f.ticker,\n  url: 'https://fnet.bmfbovespa.com.br/fnet/publico/pesquisarGerenciadorDocumentosDados?d=1&s=0&l=50&o%5B0%5D%5BdataEntrega%5D=desc&tipoFundo=1&idCategoriaDocumento=1&cnpjFundo=' + String(f.cnpj).replace(/\\D/g, '') } }));\n"
@@ -128,8 +128,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        1100,
-        0
+        1120,
+        192
       ],
       "parameters": {
         "method": "GET",
@@ -170,8 +170,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1600,
-        0
+        1392,
+        16
       ],
       "parameters": {
         "jsCode": "// Nó Code do n8n: devolve os fatos relevantes ainda não registrados na aba Alertas.\nconst JANELA_DIAS = 7; // cobre falhas de alguns dias e evita disparar o histórico inteiro na primeira execução\nconst consultas = $('Montar consultas').all().map(i => i.json), respostas = $input.all().map(i => i.json);\nconst registrados = new Set($('Ler Alertas').all().map(i => String(i.json.chave ?? '')).filter(c => c.startsWith('FATO|')).map(c => c.split('|')[1]));\nconst corte = $now.minus({ days: JANELA_DIAS }).toFormat('yyyy-MM-dd'), novos = [];\nconsultas.forEach(({ ticker }, i) => {\n  for (const d of Array.isArray(respostas[i]?.data) ? respostas[i].data : []) {\n    const [, dia, m, ano] = String(d.dataEntrega).match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})/) ?? [];\n    // AC = ativo; versões substituídas ou canceladas vêm com outro status e não geram alerta.\n    if (!ano || d.categoriaDocumento !== 'Fato Relevante' || d.status !== 'AC' || `${ano}-${m}-${dia}` < corte || registrados.has(String(d.id))) continue;\n    registrados.add(String(d.id));\n    novos.push({ chave: `FATO|${d.id}|${d.dataEntrega}`, ticker, tipo_alerta: d.modalidade === 'RE' ? 'Fato relevante (reapresentação)' : 'Fato relevante', metrica: '',\n      mes_referencia: `${ano}-${m}-01`, valor_anterior: '', valor_atual: '', variacao_relativa: '', id_documento: d.id, status_envio: 'pendente', enviado_em: '' });\n  }\n});\nreturn novos.map(json => ({ json }));\n"
@@ -183,8 +183,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        1824,
-        0
+        1616,
+        16
       ],
       "parameters": {
         "operation": "append",
@@ -216,8 +216,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1600,
-        240
+        1392,
+        192
       ],
       "parameters": {
         "source": "database",
@@ -257,8 +257,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1600,
-        480
+        1392,
+        368
       ],
       "parameters": {
         "jsCode": "// Nó Code do n8n: roda por último, depois da notificação, e acusa os fundos cuja consulta falhou.\n// Sem isso, uma mudança na API do Fundos.NET pareceria \"nenhum fato relevante\".\nconst respostas = $('Consultar Fundos.NET').all().map(i => i.json);\nconst falhas = $('Montar consultas').all().map(i => i.json.ticker).filter((_, i) => !Array.isArray(respostas[i]?.data));\nif (falhas.length) throw new Error(`Consulta ao Fundos.NET falhou para: ${falhas.join(', ')}`);\nreturn [{ json: { consultados: respostas.length } }];\n"

@@ -1,7 +1,7 @@
 // Uso: node testar-notificador.js. Confere a mensagem e a atualização de status, sem enviar nada.
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const j = l => l.map(json => ({ json })), ler = a => fs.readFileSync(path.join(__dirname, a), 'utf8');
-const rodar = (arq, tab, entrada = []) => new Function('$', '$input', '$now', ler(arq))(n => ({ all: () => j(tab[n]) }), { all: () => j(entrada) }, { toFormat: () => '2026-12-29 09:00' }).map(x => x.json);
+const rodar = (arq, tab, entrada = []) => new Function('$', '$input', '$now', ler(arq))(n => ({ all: () => j(tab[n]), first: () => j(tab[n])[0] }), { all: () => j(entrada) }, { toFormat: () => '2026-12-29 09:00' }).map(x => x.json);
 const A = [
   ['HGRE11', 'LTV', 0.023017, 0.177776, 6.7237, 1], ['HGRE11', 'ABL', 143387, 168579, 0.1757, 1407805], ['HGRE11', 'VACANCIA_FISICA', 0.059, 0.079, 0.339, 1407805],
   ['XPML11', 'ABL', 274660, 306678, 0.1166, 1403671, '10/2026'], ['HGLG11', 'WAULT', 3.9, 3.26, -0.1641, 1407904], ['PVBI11', 'LTV', 0, 0.05, '', 1],
@@ -10,7 +10,7 @@ const A = [
   ({ row_number: i + 2, chave: `c${i}`, ticker, metrica, valor_anterior, valor_atual, variacao_relativa, id_documento, mes_referencia, tipo_alerta, status_envio: 'pendente' }));
 const F = [{ ticker: 'HGRE11', nome: 'Pátria Escritórios' }, { ticker: 'XPML11', nome: 'XP Malls' }];
 const cfg = o => Object.entries({ limite_variacao: 0.05, ...o }).map(([parametro, valor]) => ({ parametro, valor }));
-const msg = (al, c) => rodar('montar-mensagens.js', { 'Ler Alertas': al, 'Ler Fundos': F, 'Ler Config': cfg(c) });
+const msg = (al, c) => rodar('montar-mensagens.js', { 'Ler Alertas': al, 'Ler Fundos': F, 'Ler Config': cfg({ envio_ativo: c.envio_ativo }), Contatos: [c] });
 const LIGADO = { envio_ativo: 'S', uzapi_phone_number_id: 123, whatsapp_destinatarios: '+55 (11) 90000-0001; 5511900000002, 5511900000002' };
 
 const [s] = msg(A, {});

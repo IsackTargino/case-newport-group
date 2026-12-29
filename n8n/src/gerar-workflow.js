@@ -1,4 +1,4 @@
-// Gera os três arquivos n8n/*.json a partir dos códigos desta pasta. Uso: node gerar-workflow.js
+// Gera os quatro arquivos n8n/*.json a partir dos códigos desta pasta. Uso: node gerar-workflow.js
 const fs = require('fs'), path = require('path');
 const PLANILHA = '1tTID9dXXKWmy5BFF80jNmtxT_8N7YqP-T-a2A39q9RA';
 const NOTIFICADOR = 'bZ7bt5wPFkwZwkKQ'; // id do Notificador na instância; muda se ele for importado de novo
@@ -55,16 +55,25 @@ const valorM2 = ['Descompactar', 'Reler para valor/m²', 'Listar pregões', 'Bai
 valorM2.slice(1).forEach((n, i) => liga(valorM2[i], n));
 liga('Ler Config', 'Chamar Notificador'); // depois do registro, mesmo sem alerta novo: reenvia os que falharam
 liga('Ler Config', 'Conferir cotações');
-const salvar = (arquivo, name) => {
+const linha = (nomes, x, y, passo) => Object.fromEntries(nomes.map((n, i) => [n, [x + i * passo, y]]));
+const salvar = (arquivo, name, layout) => {
+  for (const n of nodes) { if (!layout[n.name]) throw new Error(`Sem posição: ${n.name}`); n.position = layout[n.name]; }
   const wf = { name, nodes, connections, settings: { executionOrder: 'v1', timezone: 'America/Sao_Paulo' } };
   fs.writeFileSync(path.join(__dirname, '..', arquivo), JSON.stringify(wf, null, 2) + '\n');
   nodes = []; connections = {};
 };
-salvar('leitor-informacoes.json', 'Leitor de Informações');
+// A altura define a ordem dos ramos: gravação da CVM, métricas calculadas, comparação, notificação e conferência.
+salvar('leitor-informacoes.json', 'Leitor de Informações', {
+  'Toda segunda às 7h': [0, 256], 'Executar manualmente': [0, 448], ...linha(cadeia.slice(1, 8), 208, 352, 208),
+  'Processar CVM': [1728, 96], 'É indicador?': [1936, 96], 'Gravar Indicadores': [2144, 0], 'Gravar Imóveis': [2144, 176],
+  ...linha(valorM2.slice(1), 1728, 352, 208), ...linha(comparacao.slice(1, 4), 1728, 544, 208), ...linha(comparacao.slice(4), 2416, 544, 208),
+  'Chamar Notificador': [2416, 720], 'Conferir cotações': [2416, 896] });
 
 const codigo = a => ({ jsCode: fs.readFileSync(path.join(__dirname, a), 'utf8') });
 const abaN = n => ({ documentId: { __rl: true, mode: 'id', value: "={{ $('Quando chamado pelo Leitor').first().json.id_planilha }}" }, sheetName: { __rl: true, mode: 'name', value: n } });
 no('Quando chamado pelo Leitor', 'executeWorkflowTrigger', 1.1, 0, 0, { inputSource: 'workflowInputs', workflowInputs: { values: [{ name: 'id_planilha', type: 'string' }] } });
+// Preencher só dentro do n8n: telefones separados por vírgula e o identificador da instância na Uzapi.
+no('Contatos', 'set', 3.4, 110, 0, { mode: 'manual', assignments: { assignments: ['whatsapp_destinatarios', 'uzapi_phone_number_id'].map(name => ({ id: name, name, value: '', type: 'string' })) }, options: {} });
 ['Alertas', 'Config', 'Fundos'].forEach((n, i) => no(`Ler ${n}`, 'googleSheets', 4.7, 220 * (i + 1), 0, { ...abaN(n), options: {} }, unico));
 no('Montar mensagens', 'code', 2, 880, 0, codigo('montar-mensagens.js'));
 no('Pode enviar?', 'if', 2.2, 1100, 0, { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, combinator: 'and',
@@ -78,7 +87,7 @@ no('Conferir envio', 'code', 2, 1540, 0, codigo('conferir-envio.js'));
 no('Atualizar Alertas', 'googleSheets', 4.7, 1760, 0, { operation: 'update', ...abaN('Alertas'),
   columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: ['row_number'], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
 nodes.slice(1).forEach((n, i) => liga(nodes[i].name, n.name));
-salvar('notificador-alertas.json', 'Notificador de Alertas');
+salvar('notificador-alertas.json', 'Notificador de Alertas', linha(nodes.map(n => n.name), 0, 0, 224));
 
 no('Todo dia às 8h e às 19h', 'scheduleTrigger', 1.3, 0, 0, { rule: { interval: [{ field: 'days', triggerAtHour: 8 }, { field: 'days', triggerAtHour: 19 }] } });
 no('Executar manualmente', 'manualTrigger', 1, 0, 200, {});
@@ -99,4 +108,22 @@ liga('Executar manualmente', 'Planilha');
 const monitor = ['Todo dia às 8h e às 19h', 'Planilha', 'Ler Fundos', 'Ler Alertas', 'Montar consultas', 'Consultar Fundos.NET', 'Filtrar novos', 'Registrar Alertas'];
 monitor.slice(1).forEach((n, i) => liga(monitor[i], n));
 liga('Consultar Fundos.NET', 'Chamar Notificador'); liga('Consultar Fundos.NET', 'Conferir consultas');
-salvar('monitor-fatos-relevantes.json', 'Monitor de Fatos Relevantes');
+salvar('monitor-fatos-relevantes.json', 'Monitor de Fatos Relevantes', {
+  'Todo dia às 8h e às 19h': [0, 96], 'Executar manualmente': [0, 288], ...linha(monitor.slice(1, 6), 224, 192, 224),
+  'Filtrar novos': [1392, 16], 'Registrar Alertas': [1616, 16], 'Chamar Notificador': [1392, 192], 'Conferir consultas': [1392, 368] });
+
+no('Executar manualmente', 'manualTrigger', 1, 0, 0, {});
+planilha(220, 0);
+['Indicadores', 'Documentos'].forEach(n => no(`Ler ${n}`, 'googleSheets', 4.7, 0, 0, { ...aba(n), options: {} }, { ...unico, alwaysOutputData: true }));
+no('Montar carga', 'code', 2, 0, 0, codigo('carga-assistida.js'));
+no('Destino', 'switch', 3.2, 0, 0, { rules: { values: ['novo', 'correcao', 'documento'].map(d => ({ outputKey: d, conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, combinator: 'and',
+  conditions: [{ id: d, leftValue: '={{ $json.destino }}', rightValue: d, operator: { type: 'string', operation: 'equals' } }] } })) }, options: {} });
+gravar('Indicadores', 0);
+no('Corrigir Indicadores', 'googleSheets', 4.7, 0, 0, { operation: 'update', ...aba('Indicadores'),
+  columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: ['row_number'], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
+gravar('Documentos', 0, 'Registrar Documentos');
+const carga = ['Executar manualmente', 'Planilha', 'Ler Indicadores', 'Ler Documentos', 'Montar carga', 'Destino'];
+carga.slice(1).forEach((n, i) => liga(carga[i], n));
+['Gravar Indicadores', 'Corrigir Indicadores', 'Registrar Documentos'].forEach((n, i) => liga('Destino', n, i));
+salvar('carga-assistida.json', 'Carga Assistida de Relatórios', { ...linha(carga.slice(0, 5), 0, 192, 208), Destino: [1040, 176],
+  'Gravar Indicadores': [1264, 0], 'Corrigir Indicadores': [1264, 192], 'Registrar Documentos': [1264, 384] });

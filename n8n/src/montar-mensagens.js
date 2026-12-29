@@ -49,10 +49,11 @@ for (const b of blocos) {
 }
 
 // Telefones com DDI e DDD, separados por vírgula, ponto e vírgula ou quebra de linha.
-const destinatarios = [...new Set(String(config.whatsapp_destinatarios ?? '').split(/[,;\n]+/).map(t => t.replace(/\D/g, '')).filter(Boolean))];
-const phoneId = String(config.uzapi_phone_number_id ?? '').trim();
+const contatos = $('Contatos').first().json; // ficam no n8n, e não na aba Config, porque a planilha é pública
+const destinatarios = [...new Set(String(contatos.whatsapp_destinatarios ?? '').split(/[,;\n]+/).map(t => t.replace(/\D/g, '')).filter(Boolean))];
+const phoneId = String(contatos.uzapi_phone_number_id ?? '').trim();
 const motivo = String(config.envio_ativo ?? '').trim().toUpperCase() !== 'S' ? 'envio_ativo diferente de S na aba Config'
-  : !phoneId ? 'uzapi_phone_number_id vazio na aba Config' : !destinatarios.length ? 'whatsapp_destinatarios vazio na aba Config' : '';
+  : !phoneId ? 'uzapi_phone_number_id vazio no nó Contatos' : !destinatarios.length ? 'whatsapp_destinatarios vazio no nó Contatos' : '';
 const linhas = p => p.alertas.map(a => a.row_number);
 if (motivo) return partes.map(p => ({ json: { enviar: false, motivo, texto: p.texto, linhas: linhas(p) } }));
 return partes.flatMap(p => destinatarios.map(para => ({ json: { enviar: true, para, phone_id: phoneId, texto: p.texto, linhas: linhas(p) } })));
