@@ -66,7 +66,11 @@ const add = (f, m, metrica, valor, unidade, criterio, origem, versao, entrega, e
 const geralM = vigentes(dados.mensal_fii_geral, MESES), compl = vigentes(dados.mensal_fii_complemento, MESES);
 for (const [k, { v, l: [x] }] of Object.entries(vigentes(dados.mensal_fii_ativo_passivo, MESES))) {
   const [cnpj, m] = k.split('|'), f = porCnpj[cnpj];
-  if (f.tipo !== 'Tijolo') continue;
+  // Insumos do valor/m² e do preço da garantia. principal N: não aparecem no Painel nem geram alerta.
+  const insumo = (metrica, valor, unidade, criterio) => valor > 0 && add(f, m, metrica, valor, unidade, criterio, 'CVM mensal', v, geralM[k]?.l[0].Data_Entrega ?? '', '', 'N');
+  insumo('PATRIMONIO_LIQUIDO', num(compl[k]?.l[0].Patrimonio_Liquido), 'reais', 'Patrimônio líquido');
+  insumo('COTAS_EMITIDAS', num(compl[k]?.l[0].Cotas_Emitidas), 'cotas', 'Cotas emitidas');
+  if (f.tipo !== 'Tijolo') { insumo('CRI_CONTABEIS', num(x.CRI_CRA), 'reais', 'CRI e CRA no balanço'); continue; }
   const divida = num(x.Obrigacoes_Aquisicao_Imoveis) + num(x.Obrigacoes_Securitizacao_Recebiveis);
   const base = num(x.Direitos_Bens_Imoveis) + num(x.FII) + num(x.Acoes_Sociedades_Atividades_FII) + num(x.Cotas_Sociedades_Atividades_FII);
   if (!base) continue;
@@ -75,13 +79,9 @@ for (const [k, { v, l: [x] }] of Object.entries(vigentes(dados.mensal_fii_ativo_
   const erro = ltv > 1 ? 'LTV acima de 100%' : !divida && outros > 0.02 ? 'Dívida zerada com outros valores a pagar altos: possível reclassificação' : '';
   add(f, m, 'LTV', ltv, 'fracao', 'Obrigações por aquisição e securitização / imóveis e participações, valor contábil', 'CVM mensal', v,
     geralM[k]?.l[0].Data_Entrega ?? '', erro, 'S');
-  // Insumos do valor/m². principal N: não aparecem no Painel nem geram alerta.
-  const insumo = (metrica, valor, unidade, criterio) => valor > 0 && add(f, m, metrica, valor, unidade, criterio, 'CVM mensal', v, geralM[k]?.l[0].Data_Entrega ?? '', '', 'N');
   // KNRI11: o Biosquare está em sociedade e sua área é descontada no cálculo; aqui entram só os imóveis diretos.
   const sociedades = f.ticker === 'KNRI11' ? 0 : num(x.Acoes_Sociedades_Atividades_FII) + num(x.Cotas_Sociedades_Atividades_FII);
   insumo('IMOVEIS_CONTABEIS', num(x.Direitos_Bens_Imoveis) + sociedades, 'reais', f.ticker === 'KNRI11' ? 'Imóveis diretos' : 'Imóveis e participações em sociedades, sem cotas de FII');
-  insumo('PATRIMONIO_LIQUIDO', num(compl[k]?.l[0].Patrimonio_Liquido), 'reais', 'Patrimônio líquido');
-  insumo('COTAS_EMITIDAS', num(compl[k]?.l[0].Cotas_Emitidas), 'cotas', 'Cotas emitidas');
 }
 const geralT = vigentes(dados.trimestral_fii_geral, TRIMESTRES);
 for (const [k, { v, l }] of Object.entries(vigentes(dados.trimestral_fii_imovel, TRIMESTRES))) {

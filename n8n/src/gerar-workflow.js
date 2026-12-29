@@ -36,13 +36,14 @@ const chamada = id => ({ source: 'database', workflowId: { __rl: true, mode: 'id
   workflowInputs: { mappingMode: 'defineBelow', value: { id_planilha: id }, matchingColumns: [], schema: [{ id: 'id_planilha', displayName: 'id_planilha', required: false, defaultMatch: false, display: true, canBeUsedToMatch: true, type: 'string' }] },
   mode: 'once', options: { waitForSubWorkflow: true } });
 no('Chamar Notificador', 'executeWorkflow', 1.2, 2090, 880, chamada("={{ $('Planilha').first().json.id_planilha }}"), unico);
-// Ramo do valor/m²: roda por último, para que uma falha na B3 não impeça os alertas.
-no('Reler para valor/m²', 'googleSheets', 4.7, 1430, 1120, { ...aba('Indicadores'), options: {} }, unico);
-no('Listar pregões', 'code', 2, 1650, 1120, { jsCode: fs.readFileSync(path.join(__dirname, 'listar-pregoes.js'), 'utf8') });
-no('Baixar da B3', 'httpRequest', 4.4, 1870, 1120, { url: '={{ $json.url }}', options: { response: { response: { responseFormat: 'file' } }, timeout: 60000 } }, { onError: 'continueRegularOutput' });
-no('Descompactar cotações', 'compression', 1.2, 2090, 1120, { operation: 'decompress', binaryPropertyName: 'data', outputPrefix: 'file_' }, { onError: 'continueRegularOutput' });
-no('Calcular valor/m²', 'code', 2, 2310, 1120, { jsCode: fs.readFileSync(path.join(__dirname, 'calcular-valor-m2.js'), 'utf8') });
-gravar('Indicadores', 1120, 'Gravar valor/m²', 2530);
+// Ramo das métricas calculadas: roda depois da gravação da CVM e antes da comparação dos meses. Falha na B3 não o interrompe; é acusada no fim.
+no('Reler para valor/m²', 'googleSheets', 4.7, 1430, 440, { ...aba('Indicadores'), options: {} }, unico);
+no('Listar pregões', 'code', 2, 1650, 440, { jsCode: fs.readFileSync(path.join(__dirname, 'listar-pregoes.js'), 'utf8') });
+no('Baixar da B3', 'httpRequest', 4.4, 1870, 440, { url: '={{ $json.url }}', options: { response: { response: { responseFormat: 'file' } }, timeout: 60000 } }, { onError: 'continueRegularOutput' });
+no('Descompactar cotações', 'compression', 1.2, 2090, 440, { operation: 'decompress', binaryPropertyName: 'data', outputPrefix: 'file_' }, { onError: 'continueRegularOutput' });
+no('Calcular valor/m²', 'code', 2, 2310, 440, { jsCode: fs.readFileSync(path.join(__dirname, 'calcular-valor-m2.js'), 'utf8') });
+gravar('Indicadores', 440, 'Gravar valor/m²', 2530);
+no('Conferir cotações', 'code', 2, 2090, 1120, { jsCode: fs.readFileSync(path.join(__dirname, 'conferir-cotacoes.js'), 'utf8') }, unico);
 
 liga('Executar manualmente', 'Planilha');
 const cadeia = ['Toda segunda às 7h', 'Planilha', 'Ler Fundos', 'Ler Indicadores', 'Ler Imóveis', 'Listar arquivos', 'Baixar da CVM', 'Descompactar', 'Processar CVM', 'É indicador?'];
@@ -53,6 +54,7 @@ comparacao.slice(1).forEach((n, i) => liga(comparacao[i], n));
 const valorM2 = ['Descompactar', 'Reler para valor/m²', 'Listar pregões', 'Baixar da B3', 'Descompactar cotações', 'Calcular valor/m²', 'Gravar valor/m²'];
 valorM2.slice(1).forEach((n, i) => liga(valorM2[i], n));
 liga('Ler Config', 'Chamar Notificador'); // depois do registro, mesmo sem alerta novo: reenvia os que falharam
+liga('Ler Config', 'Conferir cotações');
 const salvar = (arquivo, name) => {
   const wf = { name, nodes, connections, settings: { executionOrder: 'v1', timezone: 'America/Sao_Paulo' } };
   fs.writeFileSync(path.join(__dirname, '..', arquivo), JSON.stringify(wf, null, 2) + '\n');

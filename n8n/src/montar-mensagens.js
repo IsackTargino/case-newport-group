@@ -1,12 +1,14 @@
 // Nó Code do n8n: junta os alertas pendentes em mensagens agrupadas por fundo, uma cópia por destinatário.
 const LIMITE = 3800; // a Uzapi aceita até 4096 caracteres por mensagem
-const NOMES = { ABL: 'ABL', VACANCIA_FISICA: 'Vacância física', VACANCIA_FINANCEIRA: 'Vacância financeira', WAULT: 'WAULT', LTV: 'LTV' };
+const NOMES = { ABL: 'ABL', VACANCIA_FISICA: 'Vacância física', VACANCIA_FINANCEIRA: 'Vacância financeira', WAULT: 'WAULT', LTV: 'LTV',
+  VALOR_M2_MERCADO: 'Valor/m² a mercado', VALOR_M2_CONTABIL: 'Valor/m² contábil', PRECO_GARANTIA: 'Preço por R$ 1 de garantia' };
+const calculada = a => a.metrica.startsWith('VALOR_M2_') || a.metrica === 'PRECO_GARANTIA';
 const br = (n, min, max) => {
   let [i, d = ''] = Math.abs(n).toFixed(max).split('.');
   while (d.length > min && d.endsWith('0')) d = d.slice(0, -1);
   return (n < 0 ? '−' : '') + i.replace(/\B(?=(\d{3})+$)/g, '.') + (d ? ',' + d : '');
 };
-const valor = (m, v) => m === 'ABL' ? `${br(+v, 0, 0)} m²` : m === 'WAULT' ? `${br(+v, 1, 2)} anos` : `${br(v * 100, 1, 2)}%`;
+const valor = (m, v) => m.startsWith('VALOR_M2_') ? `R$ ${br(+v, 0, 0)}` : m === 'PRECO_GARANTIA' ? `R$ ${br(+v, 2, 2)}` : m === 'ABL' ? `${br(+v, 0, 0)} m²` : m === 'WAULT' ? `${br(+v, 1, 2)} anos` : `${br(v * 100, 1, 2)}%`;
 const mes = v => { const s = String(v ?? ''), m = s.match(/^(\d{4})-(\d{2})/); return m ? `${m[2]}/${m[1]}` : s.replace(/^\d{1,2}\/(?=\d{1,2}\/\d{4}$)/, ''); };
 const linha = a => {
   const v = a.variacao_relativa, variacao = v === '' || v == null ? 'saiu de zero' : `${v > 0 ? '+' : ''}${br(v * 100, 1, 1)}%`;
@@ -27,7 +29,8 @@ const blocos = fatos.map((a, i) => ({ alertas: [a], texto: [...(i ? [] : ['*Fato
 blocos.push(...porFundo(variacoes.filter(a => !baixa(a))).map(([t, l]) => {
   // Nos informes da CVM, id_documento é só o número da versão; nos relatórios, é o código no Fundos.NET.
   const docs = [...new Set(l.map(a => +a.id_documento).filter(d => d > 1000))].map(link);
-  if (l.some(a => +a.id_documento <= 1000)) docs.push('informe mensal da CVM');
+  if (l.some(a => !calculada(a) && +a.id_documento <= 1000)) docs.push('informe mensal da CVM');
+  if (l.some(calculada)) docs.push('cálculo com B3, CVM e relatórios');
   return { alertas: l, texto: [`*${t}* ${nomes[t] ?? ''}`.trim(), ...l.map(linha), `Fonte: ${docs.join(' e ')}`].join('\n') };
 }));
 const fracos = porFundo(variacoes.filter(baixa));

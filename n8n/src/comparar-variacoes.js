@@ -1,6 +1,8 @@
 // Nó Code do n8n: compara o mês mais recente de cada série com o anterior e devolve os alertas ainda não registrados.
 // Série = mesmo fundo, métrica, origem e critério: números de fontes diferentes nunca são comparados entre si.
 const RELEVANCIA_MINIMA = 0.005; // 0,5 p.p.: abaixo disso, vacância e LTV são marcados como baixa relevância
+// Métricas calculadas: alertam por conta própria. No tijolo, o preço por R$ 1 de imóvel fica fora, pois repetiria o alerta do valor/m².
+const alerta = x => x.principal === 'S' || x.metrica.startsWith('VALOR_M2_') || (x.metrica === 'PRECO_GARANTIA' && x.criterio.startsWith('LTV'));
 function mes(v) {
   const s = String(v ?? ''); let m;
   if ((m = s.match(/^(\d{4})-(\d{2})/))) return `${m[1]}-${m[2]}`;
@@ -14,7 +16,7 @@ if (!(limite > 0)) throw new Error('Parâmetro limite_variacao ausente ou invál
 
 const series = {};
 for (const { json: x } of $('Reler Indicadores').all()) {
-  if (!x.ticker || x.status !== 'aprovado' || x.principal !== 'S' || typeof x.valor !== 'number') continue;
+  if (!x.ticker || x.status !== 'aprovado' || !alerta(x) || typeof x.valor !== 'number') continue;
   const meses = (series[[x.ticker, x.metrica, x.origem, x.criterio].join('|')] ??= {}), m = mes(x.mes_referencia);
   if (!meses[m] || +x.id_documento > +meses[m].id_documento) meses[m] = x; // reapresentação: vale o documento mais novo
 }
