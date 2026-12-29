@@ -5,21 +5,21 @@ const nodes = [], connections = {};
 const no = (name, type, typeVersion, x, y, parameters, extra = {}) => nodes.push({ id: `no-${nodes.length + 1}`, name, type: `n8n-nodes-base.${type}`, typeVersion, position: [x, y], parameters, ...extra });
 const liga = (a, b, saida = 0) => { const m = (connections[a] ??= { main: [] }).main; while (m.length <= saida) m.push([]); m[saida].push({ node: b, type: 'main', index: 0 }); };
 const aba = n => ({ documentId: { __rl: true, mode: 'id', value: PLANILHA }, sheetName: { __rl: true, mode: 'name', value: n } });
-const ler = (n, x) => no(`Ler ${n}`, 'googleSheets', 4.5, x, 0, { ...aba(n), options: {} }, { executeOnce: true, alwaysOutputData: true });
-const gravar = (n, y) => no(`Gravar ${n}`, 'googleSheets', 4.5, 1760, y, { operation: 'append', ...aba(n),
+const ler = (n, x) => no(`Ler ${n}`, 'googleSheets', 4.7, x, 0, { ...aba(n), options: {} }, { executeOnce: true, alwaysOutputData: true });
+const gravar = (n, y) => no(`Gravar ${n}`, 'googleSheets', 4.7, 1760, y, { operation: 'append', ...aba(n),
   columns: { mappingMode: 'autoMapInputData', value: {}, matchingColumns: [], schema: [] }, options: { cellFormat: 'USER_ENTERED', handlingExtraData: 'ignoreIt' } });
 
-no('Toda segunda às 7h', 'scheduleTrigger', 1.2, 0, 0, { rule: { interval: [{ field: 'weeks', triggerAtDay: [1], triggerAtHour: 7 }] } });
+no('Toda segunda às 7h', 'scheduleTrigger', 1.3, 0, 0, { rule: { interval: [{ field: 'weeks', triggerAtDay: [1], triggerAtHour: 7 }] } });
 no('Executar manualmente', 'manualTrigger', 1, 0, 200, {});
 ler('Fundos', 220); ler('Indicadores', 440); ler('Imóveis', 660);
 no('Listar arquivos', 'code', 2, 880, 0, { jsCode: `const base = 'https://dados.cvm.gov.br/dados/FII/DOC';
 return [$now.year - 1, $now.year].flatMap(a => ['mensal', 'trimestral'].map(t => ({
   json: { url: \`\${base}/INF_\${t.toUpperCase()}/DADOS/inf_\${t}_fii_\${a}.zip\` } })));` });
-no('Baixar da CVM', 'httpRequest', 4.2, 1100, 0, { url: '={{ $json.url }}', options: { response: { response: { responseFormat: 'file' } }, timeout: 60000 } },
+no('Baixar da CVM', 'httpRequest', 4.4, 1100, 0, { url: '={{ $json.url }}', options: { response: { response: { responseFormat: 'file' } }, timeout: 60000 } },
   { retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' });
-no('Descompactar', 'compression', 1.1, 1320, 0, { operation: 'decompress', binaryPropertyName: 'data', outputPrefix: 'file_' }, { onError: 'continueRegularOutput' });
+no('Descompactar', 'compression', 1.2, 1320, 0, { operation: 'decompress', binaryPropertyName: 'data', outputPrefix: 'file_' }, { onError: 'continueRegularOutput' });
 no('Processar CVM', 'code', 2, 1430, 200, { jsCode: fs.readFileSync(path.join(__dirname, 'processar-cvm.js'), 'utf8') });
-no('É indicador?', 'if', 2, 1600, 0, { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, combinator: 'and',
+no('É indicador?', 'if', 2.2, 1600, 0, { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, combinator: 'and',
   conditions: [{ id: 'destino', leftValue: '={{ $json.destino }}', rightValue: 'Indicadores', operator: { type: 'string', operation: 'equals' } }] }, options: {} });
 gravar('Indicadores', -100); gravar('Imóveis', 100);
 
