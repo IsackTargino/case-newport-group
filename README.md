@@ -13,7 +13,7 @@ Resolução do case proposto pela NewPort Group, gestora de fundos imobiliários
 
 | Tópico | Situação |
 |---|---|
-| 1. Painel mensal | Em andamento: falta automatizar a leitura dos relatórios gerenciais |
+| 1. Painel mensal | Concluído com carga assistida |
 | 2. Alertas | Concluído |
 | 3. Valor/m² dos fundos de tijolo | Concluído |
 | 4. Métrica para fundos de crédito | Concluído |
